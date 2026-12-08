@@ -4,6 +4,17 @@ Các thay đổi đáng chú ý của dự án được ghi tại đây.
 
 Định dạng dựa trên Keep a Changelog; version theo Semantic Versioning khi dự án có release.
 
+## [0.6.0] - 2026-12-08
+
+### Added (Phase 4 — Standalone ReactJS Research Dashboard)
+- Khởi tạo ứng dụng độc lập `frontend/` bằng **React 19 + Vite + TypeScript + Recharts + `pnpm`** (ADR-011), cấu hình Vite dev proxy `/api` → `http://localhost:3000`.
+- Bật CORS trên `backend/src/main.ts` cho `http://localhost:5173`.
+- Xây dựng 4 màn hình nghiên cứu trong `frontend/src/components/`:
+  - `OverviewTab`: Tổng quan dữ liệu, kiểm tra độ phủ Data Quality (trừ ngày lễ/Tết) và tra cứu 27 giải theo ngày.
+  - `AnalyticsTab`: Biểu đồ tần suất `0–9`/`00–99` (Recharts BarChart + đường kỳ vọng đều) và phân tích khoảng cách xuất hiện đối chiếu phân phối Hình học ($1 - 0.99^{27} \approx 23.77\%$).
+  - `StatisticalLabTab`: Chạy đồng thời 4 kiểm định ($\chi^2$, Runs Test, ACF + Ljung–Box kèm biểu đồ Bartlett 95%, Multi-Number Scan 100 số + Benjamini–Hochberg FDR).
+  - `ResearchAgentTab`: Giao diện đặt câu hỏi nghiên cứu cho Gemini Research Agent, thử nghiệm Red-team Refusal và duyệt danh sách báo cáo đã lưu.
+
 ## [0.5.0] - 2026-12-08
 
 ### Added (Phase 3 — Basic Research Agent / MVP Backend Completed)

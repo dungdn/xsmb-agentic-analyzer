@@ -60,7 +60,7 @@
 - [ ] Evaluation dataset.
 - [ ] Tracing và observability.
 - [ ] Background jobs.
-- [ ] Dashboard.
+- [x] Dashboard (`frontend/` React 19 + Vite + TypeScript + Recharts độc lập với `pnpm`).
 
 ## Phase 5 — Production Readiness
 - [ ] Authentication và authorization.

@@ -25,7 +25,8 @@ Cập nhật trạng thái bằng: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`.
 | AGT-003 | Policy Guard (Fast Refusal) & Gemini Interactions Adapter | 3 | DONE | `PolicyGuard` (0-token refusal) + `GeminiLlmAdapter` (`@google/genai` `gemini-4-hydrogen`) |
 | AGT-004 | Deterministic Verifier & Grounded Report | 3 | DONE | `ResultVerifier` + `ReportsModule` (`reports` table) |
 | AGT-005 | Golden Eval & Red-team Refusal test suite | 3 | DONE | `policy-guard.spec.ts` (14 cases) & `research-agent.service.spec.ts` |
-| OPS-001 | Logging, token tracking & tracing | 4 | TODO | |
+| OPS-001 | Logging, token tracking & tracing | 4 | TODO | Token tracking đã có trong `agent_sessions`; chờ OpenTelemetry |
+| WEB-001 | ReactJS Research Dashboard (`frontend/` độc lập bằng `pnpm`) | 4 | DONE | 4 màn hình: Overview, Frequency/Gap Charts, Statistical Lab & AI Agent Console |
 | OPS-002 | CI/CD and deployment | 5 | TODO | |
 
 ## Definition of Done
