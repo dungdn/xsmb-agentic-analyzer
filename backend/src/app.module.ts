@@ -5,9 +5,12 @@ import { AnalyticsModule } from './modules/analytics/analytics.module';
 import { DataQualityModule } from './modules/data-quality/data-quality.module';
 import { HealthModule } from './modules/health/health.module';
 import { IngestionModule } from './modules/ingestion/ingestion.module';
+import { ReportsModule } from './modules/reports/reports.module';
+import { ResearchAgentModule } from './modules/research-agent/research-agent.module';
 import { ResultsModule } from './modules/results/results.module';
 import { SourcesModule } from './modules/sources/sources.module';
 import { StatisticalTestsModule } from './modules/statistical-tests/statistical-tests.module';
+import { ToolRegistryModule } from './modules/tool-registry/tool-registry.module';
 
 @Module({
   imports: [
@@ -23,6 +26,9 @@ import { StatisticalTestsModule } from './modules/statistical-tests/statistical-
     ResultsModule,
     AnalyticsModule,
     StatisticalTestsModule,
+    ToolRegistryModule,
+    ResearchAgentModule,
+    ReportsModule,
   ],
 })
 export class AppModule {}

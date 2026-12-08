@@ -20,11 +20,11 @@ Cập nhật trạng thái bằng: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`.
 | ANA-002 | Gap / Inter-arrival & Binomial diagnostics | 2 | DONE | Xác suất kỳ $1 - 0.99^{27} \approx 23.77\%$ + cảnh báo Gambler's Fallacy |
 | ANA-003 | Time-series diagnostics (Runs test, ACF, Ljung–Box) | 2 | DONE | `StatisticalTestsModule` + rolling window summary |
 | ANA-004 | $\chi^2$ test framework + FDR/Bonferroni correction | 2 | DONE | Kiểm tra $E_i \ge 5$ + Benjamini–Hochberg FDR + lưu `analysis_runs` |
-| AGT-001 | Tool registry với Zod schemas & execution limits | 3 | TODO | |
-| AGT-002 | Agent state, budgets & bounded loop | 3 | TODO | |
-| AGT-003 | Policy Guard (Fast Refusal) & Structured Planner | 3 | TODO | Chặn câu hỏi soi cầu ngay bước 1 |
-| AGT-004 | Deterministic Verifier & Grounded Report | 3 | TODO | Đối chiếu số liệu với `tool_executions` |
-| AGT-005 | Golden Eval & Red-team Refusal test suite | 3 | TODO | |
+| AGT-001 | Tool registry với Zod schemas & execution limits | 3 | DONE | `ToolRegistryModule` (7 deterministic tools + log `tool_executions`) |
+| AGT-002 | Agent state, budgets & bounded loop | 3 | DONE | `ResearchAgentService` (`maxIterations`, `maxToolCalls`, token & time budgets) |
+| AGT-003 | Policy Guard (Fast Refusal) & Gemini Interactions Adapter | 3 | DONE | `PolicyGuard` (0-token refusal) + `GeminiLlmAdapter` (`@google/genai` `gemini-4-hydrogen`) |
+| AGT-004 | Deterministic Verifier & Grounded Report | 3 | DONE | `ResultVerifier` + `ReportsModule` (`reports` table) |
+| AGT-005 | Golden Eval & Red-team Refusal test suite | 3 | DONE | `policy-guard.spec.ts` (14 cases) & `research-agent.service.spec.ts` |
 | OPS-001 | Logging, token tracking & tracing | 4 | TODO | |
 | OPS-002 | CI/CD and deployment | 5 | TODO | |
 

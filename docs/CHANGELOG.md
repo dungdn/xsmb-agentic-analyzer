@@ -4,6 +4,15 @@ Các thay đổi đáng chú ý của dự án được ghi tại đây.
 
 Định dạng dựa trên Keep a Changelog; version theo Semantic Versioning khi dự án có release.
 
+## [0.5.0] - 2026-12-08
+
+### Added (Phase 3 — Basic Research Agent / MVP Backend Completed)
+- Cài đặt SDK chính thức `@google/genai` (v3.8.0) và triển khai `GeminiLlmAdapter` dùng **Interactions API** với model mặc định **`gemini-4-hydrogen`** (ADR-010).
+- Triển khai `ToolRegistryModule` (`AGT-001`) đăng ký **7 deterministic tools** (`get_dataset_summary`, `audit_date_coverage`, `get_draw_by_date`, `calculate_frequency_distribution`, `analyze_inter_arrival_gaps`, `run_uniformity_chisquare_test`, `run_independence_diagnostics`) có Zod validation, timeout và lưu log vào `tool_executions`.
+- Triển khai `ResearchAgentModule` (`AGT-002` → `AGT-004`) với Hybrid Bounded Loop, Fast Refusal `PolicyGuard` (0 token cho prompt soi cầu/cá cược), Execution Budgets, `ResultVerifier` tự động gắn audit trail và lưu lịch sử vào `agent_sessions`, `agent_messages`.
+- Triển khai `ReportsModule` (`GET /api/v1/reports`, `/reports/:id`) lưu báo cáo Markdown gắn `analysisRunId` & `sessionId`.
+- Bổ sung Red-team Refusal & Bounded Loop Evaluation Suite (`AGT-005`) với 100% pass rate.
+
 ## [0.4.0] - 2026-12-08
 
 ### Added (Phase 2 — Statistical Analysis Completed)

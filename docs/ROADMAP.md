@@ -43,13 +43,13 @@
 ## Phase 3 — Basic Research Agent
 **Goal:** Agent biết chọn và gọi tool.
 
-- [ ] Tool registry + Zod input/output schemas.
-- [ ] Agent state model & execution budgets (`maxIterations`, `maxTokens`, timeout).
-- [ ] Combined Policy Guard & Structured Planner (kèm Fast Refusal cho câu hỏi soi cầu/cá cược).
-- [ ] Iterative/parallel tool execution loop.
-- [ ] Deterministic Result & Numerical Verifier.
-- [ ] Grounded report generation (kèm trích dẫn `tool_execution_id` & `dataset_snapshot`).
-- [ ] Agent integration tests & Red-team refusal evaluation set.
+- [x] Tool registry + Zod input/output schemas.
+- [x] Agent state model & execution budgets (`maxIterations`, `maxTokens`, timeout).
+- [x] Combined Policy Guard & Structured Planner (kèm Fast Refusal cho câu hỏi soi cầu/cá cược).
+- [x] Iterative/parallel tool execution loop.
+- [x] Deterministic Result & Numerical Verifier.
+- [x] Grounded report generation (kèm trích dẫn `tool_execution_id` & `dataset_snapshot`).
+- [x] Agent integration tests & Red-team refusal evaluation set.
 
 **Exit criteria:** Agent xử lý được câu hỏi nghiên cứu từ đầu đến cuối trong giới hạn đã định.
 

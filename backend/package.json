@@ -25,6 +25,7 @@
     "sync:rss": "ts-node src/scripts/sync-daily-rss.ts"
   },
   "dependencies": {
+    "@google/genai": "^3.8.0",
     "@nestjs/common": "^11.0.10",
     "@nestjs/config": "^4.0.2",
     "@nestjs/core": "^11.0.10",
