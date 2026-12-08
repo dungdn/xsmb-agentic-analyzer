@@ -1,0 +1,220 @@
+// XSMB Research Agent — Prisma Schema (Baseline v0.2)
+// Mapping trực tiếp từ docs/DATABASE_DESIGN.md
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model DataSource {
+  id           String   @id @default(uuid()) @db.Uuid
+  code         String   @unique @db.VarChar(50)
+  name         String   @db.VarChar(150)
+  sourceType   String   @map("source_type") @db.VarChar(30)
+  referenceUrl String?  @map("reference_url") @db.Text
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  ingestionRuns IngestionRun[]
+  draws         Draw[]
+
+  @@map("data_sources")
+}
+
+model IngestionRun {
+  id              String    @id @default(uuid()) @db.Uuid
+  sourceId        String    @map("source_id") @db.Uuid
+  startedAt       DateTime  @default(now()) @map("started_at") @db.Timestamptz
+  completedAt     DateTime? @map("completed_at") @db.Timestamptz
+  status          String    @db.VarChar(20)
+  parserVersion   String    @map("parser_version") @db.VarChar(40)
+  recordsSeen     Int       @default(0) @map("records_seen")
+  recordsCreated  Int       @default(0) @map("records_created")
+  recordsRejected Int       @default(0) @map("records_rejected")
+  errorSummary    String?   @map("error_summary") @db.Text
+
+  source            DataSource         @relation(fields: [sourceId], references: [id])
+  rawDrawPayloads   RawDrawPayload[]
+  dataQualityIssues DataQualityIssue[]
+
+  @@index([sourceId, startedAt])
+  @@map("ingestion_runs")
+}
+
+model RawDrawPayload {
+  id             String    @id @default(uuid()) @db.Uuid
+  ingestionRunId String    @map("ingestion_run_id") @db.Uuid
+  drawDate       DateTime? @map("draw_date") @db.Date
+  payload        Json      @db.JsonB
+  payloadHash    String    @map("payload_hash") @db.VarChar(128)
+  collectedAt    DateTime  @default(now()) @map("collected_at") @db.Timestamptz
+
+  ingestionRun IngestionRun @relation(fields: [ingestionRunId], references: [id])
+  draws        Draw[]
+
+  @@index([drawDate, payloadHash])
+  @@map("raw_draw_payloads")
+}
+
+model Draw {
+  id                 String    @id @default(uuid()) @db.Uuid
+  drawDate           DateTime  @unique @map("draw_date") @db.Date
+  stationCode        String?   @map("station_code") @db.VarChar(30)
+  prizeSchemaVersion String    @default("MODERN_27_PRIZES") @map("prize_schema_version") @db.VarChar(30)
+  specialCodes       Json?     @map("special_codes") @db.JsonB
+  status             String    @default("draft") @db.VarChar(20)
+  revisionNo         Int       @default(1) @map("revision_no") @db.SmallInt
+  sourceId           String    @map("source_id") @db.Uuid
+  rawPayloadId       String?   @map("raw_payload_id") @db.Uuid
+  sourceReference    String?   @map("source_reference") @db.Text
+  verifiedAt         DateTime? @map("verified_at") @db.Timestamptz
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  source            DataSource         @relation(fields: [sourceId], references: [id])
+  rawPayload        RawDrawPayload?    @relation(fields: [rawPayloadId], references: [id])
+  results           DrawResult[]
+  dataQualityIssues DataQualityIssue[]
+
+  @@index([stationCode, drawDate])
+  @@map("draws")
+}
+
+model DrawResult {
+  id          String   @id @default(uuid()) @db.Uuid
+  drawId      String   @map("draw_id") @db.Uuid
+  prizeCode   String   @map("prize_code") @db.VarChar(30)
+  sequenceNo  Int      @map("sequence_no") @db.SmallInt
+  resultValue String   @map("result_value") @db.VarChar(20)
+  digitLength Int      @map("digit_length") @db.SmallInt
+  last2Digits String   @map("last_2_digits") @db.Char(2)
+  last3Digits String?  @map("last_3_digits") @db.Char(3)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  draw Draw @relation(fields: [drawId], references: [id], onDelete: Cascade)
+
+  @@unique([drawId, prizeCode, sequenceNo])
+  @@index([prizeCode, last2Digits])
+  @@index([last2Digits, drawId])
+  @@index([prizeCode, resultValue])
+  @@map("draw_results")
+}
+
+model DrawCalendarException {
+  exceptionDate DateTime @id @map("exception_date") @db.Date
+  reasonCode    String   @map("reason_code") @db.VarChar(50)
+  description   String?  @db.Text
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@map("draw_calendar_exceptions")
+}
+
+model DataQualityIssue {
+  id             String    @id @default(uuid()) @db.Uuid
+  ingestionRunId String    @map("ingestion_run_id") @db.Uuid
+  drawId         String?   @map("draw_id") @db.Uuid
+  issueCode      String    @map("issue_code") @db.VarChar(50)
+  severity       String    @db.VarChar(20)
+  details        Json      @db.JsonB
+  resolvedAt     DateTime? @map("resolved_at") @db.Timestamptz
+
+  ingestionRun IngestionRun @relation(fields: [ingestionRunId], references: [id])
+  draw         Draw?        @relation(fields: [drawId], references: [id])
+
+  @@map("data_quality_issues")
+}
+
+model AnalysisRun {
+  id               String    @id @default(uuid()) @db.Uuid
+  analysisType     String    @map("analysis_type") @db.VarChar(80)
+  datasetSnapshot  Json      @map("dataset_snapshot") @db.JsonB
+  parameters       Json      @db.JsonB
+  algorithmVersion String    @map("algorithm_version") @db.VarChar(40)
+  status           String    @db.VarChar(20)
+  startedAt        DateTime  @default(now()) @map("started_at") @db.Timestamptz
+  completedAt      DateTime? @map("completed_at") @db.Timestamptz
+
+  results AnalysisResult[]
+  reports Report[]
+
+  @@index([analysisType, startedAt])
+  @@map("analysis_runs")
+}
+
+model AnalysisResult {
+  id            String @id @default(uuid()) @db.Uuid
+  analysisRunId String @map("analysis_run_id") @db.Uuid
+  resultPayload Json   @map("result_payload") @db.JsonB
+  summary       String @db.Text
+  limitations   Json   @db.JsonB
+
+  analysisRun AnalysisRun @relation(fields: [analysisRunId], references: [id], onDelete: Cascade)
+
+  @@map("analysis_results")
+}
+
+model AgentSession {
+  id                    String   @id @default(uuid()) @db.Uuid
+  userId                String?  @map("user_id") @db.Uuid
+  status                String   @db.VarChar(20)
+  modelName             String?  @map("model_name") @db.VarChar(80)
+  totalPromptTokens     Int      @default(0) @map("total_prompt_tokens")
+  totalCompletionTokens Int      @default(0) @map("total_completion_tokens")
+  createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt             DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  messages       AgentMessage[]
+  toolExecutions ToolExecution[]
+  reports        Report[]
+
+  @@map("agent_sessions")
+}
+
+model AgentMessage {
+  id        String   @id @default(uuid()) @db.Uuid
+  sessionId String   @map("session_id") @db.Uuid
+  role      String   @db.VarChar(20)
+  content   String   @db.Text
+  metadata  Json?    @db.JsonB
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  session AgentSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@map("agent_messages")
+}
+
+model ToolExecution {
+  id            String   @id @default(uuid()) @db.Uuid
+  sessionId     String   @map("session_id") @db.Uuid
+  toolName      String   @map("tool_name") @db.VarChar(100)
+  toolVersion   String   @map("tool_version") @db.VarChar(40)
+  inputPayload  Json     @map("input_payload") @db.JsonB
+  outputPayload Json?    @map("output_payload") @db.JsonB
+  status        String   @db.VarChar(20)
+  durationMs    Int?     @map("duration_ms")
+  error         String?  @db.Text
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  session AgentSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, createdAt])
+  @@map("tool_executions")
+}
+
+model Report {
+  id             String   @id @default(uuid()) @db.Uuid
+  analysisRunId  String?  @map("analysis_run_id") @db.Uuid
+  sessionId      String?  @map("session_id") @db.Uuid
+  title          String   @db.VarChar(200)
+  reportMarkdown String   @map("report_markdown") @db.Text
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  analysisRun AnalysisRun?  @relation(fields: [analysisRunId], references: [id])
+  session     AgentSession? @relation(fields: [sessionId], references: [id])
+
+  @@map("reports")
+}
