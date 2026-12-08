@@ -23,8 +23,8 @@ Bộ tài liệu dự án cho hệ thống nghiên cứu dữ liệu kết quả
 
 ## Trạng thái hiện tại
 
-- Project status: **Phase 2 — Statistical Analysis (Phase 0 & Phase 1 Completed)**
-- Baseline version: **0.3.0**
+- Project status: **Phase 3 — Basic Research Agent (Phase 0, 1 & 2 Completed)**
+- Baseline version: **0.4.0**
 - Repository: `xsmb-agentic-analyzer`
 - Backend: **Node.js + NestJS + TypeScript**
 - Schema & Tool Validation: **Zod**

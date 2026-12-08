@@ -4,6 +4,15 @@ Các thay đổi đáng chú ý của dự án được ghi tại đây.
 
 Định dạng dựa trên Keep a Changelog; version theo Semantic Versioning khi dự án có release.
 
+## [0.4.0] - 2026-12-08
+
+### Added (Phase 2 — Statistical Analysis Completed)
+- Sinh bộ Golden Test Vectors chuẩn toán học (`backend/scripts/generate_golden_stats.py` → `backend/test/fixtures/golden-stats.json`, độ chính xác 60 chữ số bằng Python Decimal).
+- Xây dựng lõi toán thống kê xác định pure TypeScript (`special-functions.ts`, `statistical-tests.engine.ts`) đạt sai số $\le 10^{-9}$ so với bộ Golden Vectors.
+- Triển khai `AnalyticsModule` (`ANA-001`, `ANA-002`): thống kê tần suất `0–9`/`00–99` (Wilson 95% CI), phân tích khoảng cách xuất hiện (đối chiếu phân phối Geometric & xác suất $1 - 0.99^{27} \approx 23.77\%$ cho 27 giải, kèm cảnh báo *Gambler's Fallacy*) và tổng hợp trượt theo cửa sổ thời gian.
+- Triển khai `StatisticalTestsModule` (`ANA-003`, `ANA-004`): kiểm định $\chi^2$ Goodness-of-Fit (kiểm tra điều kiện Cochran $E_i \ge 5$), Wald–Wolfowitz Runs test, ACF + Ljung–Box Q test và quét đa kiểm định 100 bộ số kèm hiệu chỉnh Benjamini–Hochberg FDR & Bonferroni; lưu vết đầy đủ vào `analysis_runs` & `analysis_results`.
+- Unit tests đạt 6/6 suites (19/19 tests passed) và đã chạy kiểm chứng trực tiếp trên toàn bộ 7.634 kỳ XSMB (2005–2026).
+
 ## [0.3.0] - 2026-12-05
 
 ### Added (Phase 1 — Basic Data Platform Completed)

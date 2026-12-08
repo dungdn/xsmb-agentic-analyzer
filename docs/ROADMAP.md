@@ -30,13 +30,13 @@
 ## Phase 2 — Statistical Analysis
 **Goal:** Công cụ thống kê xác định.
 
-- [ ] Sinh bộ **SciPy Golden Test Vectors** (JSON fixtures) làm chuẩn kiểm thử toán học.
-- [ ] Descriptive statistics & frequency distribution (`0–9`, `00–99`).
-- [ ] Inter-arrival gap analysis (đối chiếu phân phối lý thuyết Geometric / Binomial $1 - 0.99^{27}$).
-- [ ] Time-window rolling summaries.
-- [ ] Autocorrelation (ACF + Ljung–Box) & Wald–Wolfowitz Runs test.
-- [ ] Hypothesis test framework ($\chi^2$ Goodness-of-Fit + kiểm tra $E_i \ge 5$ + hiệu chỉnh Benjamini–Hochberg FDR).
-- [ ] Analysis run/result persistence & reproducibility metadata.
+- [x] Sinh bộ **Golden Test Vectors** (JSON fixtures) làm chuẩn kiểm thử toán học.
+- [x] Descriptive statistics & frequency distribution (`0–9`, `00–99`).
+- [x] Inter-arrival gap analysis (đối chiếu phân phối lý thuyết Geometric / Binomial $1 - 0.99^{27}$).
+- [x] Time-window rolling summaries.
+- [x] Autocorrelation (ACF + Ljung–Box) & Wald–Wolfowitz Runs test.
+- [x] Hypothesis test framework ($\chi^2$ Goodness-of-Fit + kiểm tra $E_i \ge 5$ + hiệu chỉnh Benjamini–Hochberg FDR).
+- [x] Analysis run/result persistence & reproducibility metadata.
 
 **Exit criteria:** Kết quả phân tích có test, version và có thể tái lập.
 

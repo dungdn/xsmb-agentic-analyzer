@@ -15,11 +15,11 @@ Cập nhật trạng thái bằng: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`.
 | DAT-005 | Data quality validation (cấu trúc 27 giải) | 1 | DONE | `DataQualityModule` + coverage audit |
 | DAT-006 | Draw history & `dataset_snapshot` API | 1 | DONE | `ResultsModule` + SHA-256 snapshot |
 | DAT-007 | Post-draw HTTP/RSS sync adapter (sau 19:00 UTC+7) | 1 | DONE | `XsktRssParser` + `pnpm sync:rss` + REST endpoint |
-| ANA-000 | Sinh bộ SciPy Golden Test Vectors (JSON) | 2 | TODO | Chuẩn đối chiếu độ chính xác toán học |
-| ANA-001 | Descriptive & frequency tools (`0–9`, `00–99`) | 2 | TODO | |
-| ANA-002 | Gap / Inter-arrival & Binomial diagnostics | 2 | TODO | Xác suất kỳ $1 - 0.99^{27}$ |
-| ANA-003 | Time-series diagnostics (Runs test, ACF, Ljung–Box) | 2 | TODO | |
-| ANA-004 | $\chi^2$ test framework + FDR/Bonferroni correction | 2 | TODO | Kiểm tra cỡ mẫu $E_i \ge 5$ |
+| ANA-000 | Sinh bộ Golden Test Vectors (JSON) | 2 | DONE | `scripts/generate_golden_stats.py` → `test/fixtures/golden-stats.json` (60-digit Decimal) |
+| ANA-001 | Descriptive & frequency tools (`0–9`, `00–99`) | 2 | DONE | `AnalyticsModule` + Wilson 95% CI |
+| ANA-002 | Gap / Inter-arrival & Binomial diagnostics | 2 | DONE | Xác suất kỳ $1 - 0.99^{27} \approx 23.77\%$ + cảnh báo Gambler's Fallacy |
+| ANA-003 | Time-series diagnostics (Runs test, ACF, Ljung–Box) | 2 | DONE | `StatisticalTestsModule` + rolling window summary |
+| ANA-004 | $\chi^2$ test framework + FDR/Bonferroni correction | 2 | DONE | Kiểm tra $E_i \ge 5$ + Benjamini–Hochberg FDR + lưu `analysis_runs` |
 | AGT-001 | Tool registry với Zod schemas & execution limits | 3 | TODO | |
 | AGT-002 | Agent state, budgets & bounded loop | 3 | TODO | |
 | AGT-003 | Policy Guard (Fast Refusal) & Structured Planner | 3 | TODO | Chặn câu hỏi soi cầu ngay bước 1 |
