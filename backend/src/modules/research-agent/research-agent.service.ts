@@ -88,7 +88,9 @@ export class ResearchAgentService {
     });
 
     // Bước 1: Deterministic Fast Refusal Policy Guard (0 LLM call)
-    const policy = evaluatePolicyGuard(question);
+    const policy = evaluatePolicyGuard(question, {
+      allowLocalHeuristics: process.env.ENABLE_LOCAL_HEURISTICS === 'true',
+    });
     if (!policy.allowed) {
       await this.prisma.$transaction([
         this.prisma.agentMessage.create({

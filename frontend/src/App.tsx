@@ -1,11 +1,12 @@
-import { BarChart3, Bot, Database, FlaskConical } from 'lucide-react';
+import { BarChart3, Bot, Compass, Database, FlaskConical } from 'lucide-react';
 import { useState } from 'react';
 import { AnalyticsTab } from './components/AnalyticsTab';
+import { HeuristicsTab } from './components/HeuristicsTab';
 import { OverviewTab } from './components/OverviewTab';
 import { ResearchAgentTab } from './components/ResearchAgentTab';
 import { StatisticalLabTab } from './components/StatisticalLabTab';
 
-type TabKey = 'overview' | 'analytics' | 'stats' | 'agent';
+type TabKey = 'overview' | 'analytics' | 'stats' | 'heuristics' | 'agent';
 
 export function App() {
   const [activeTab, setActiveTab] = useState<TabKey>('overview');
@@ -44,6 +45,12 @@ export function App() {
           <FlaskConical size={16} /> Kiểm định Giả thuyết
         </button>
         <button
+          className={`tab-btn ${activeTab === 'heuristics' ? 'active' : ''}`}
+          onClick={() => setActiveTab('heuristics')}
+        >
+          <Compass size={16} /> Soi cầu &amp; Backtest (Local)
+        </button>
+        <button
           className={`tab-btn ${activeTab === 'agent' ? 'active' : ''}`}
           onClick={() => setActiveTab('agent')}
         >
@@ -55,6 +62,7 @@ export function App() {
         {activeTab === 'overview' && <OverviewTab />}
         {activeTab === 'analytics' && <AnalyticsTab />}
         {activeTab === 'stats' && <StatisticalLabTab />}
+        {activeTab === 'heuristics' && <HeuristicsTab />}
         {activeTab === 'agent' && <ResearchAgentTab />}
       </main>
     </div>

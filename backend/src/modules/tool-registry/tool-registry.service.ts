@@ -5,6 +5,7 @@ import { DrawDateSchema, PrizeCodeSchema } from '../../common/schemas/draw.schem
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { AnalyticsService } from '../analytics/analytics.service';
 import { DataQualityService } from '../data-quality/data-quality.service';
+import { HeuristicsService } from '../heuristics/heuristics.service';
 import { ResultsService } from '../results/results.service';
 import { StatisticalTestsService } from '../statistical-tests/statistical-tests.service';
 import { RegisteredTool, ToolExecutionOutcome } from './tool.types';
@@ -20,6 +21,7 @@ export class ToolRegistryService implements OnModuleInit {
     private readonly dataQualityService: DataQualityService,
     private readonly analyticsService: AnalyticsService,
     private readonly statisticalTestsService: StatisticalTestsService,
+    private readonly heuristicsService: HeuristicsService,
   ) {}
 
   onModuleInit(): void {
@@ -414,5 +416,60 @@ export class ToolRegistryService implements OnModuleInit {
         });
       },
     });
+
+    // 8 & 9: Local Heuristics & Backtest tools (ADR-012 — chỉ đăng ký khi ENABLE_LOCAL_HEURISTICS=true)
+    if (this.heuristicsService.isEnabled()) {
+      this.register({
+        name: 'get_heuristic_suggestions',
+        version: '1.0.0',
+        description:
+          'Chạy 16 quy tắc soi cầu dân gian xác định tại ngày asOfDate (mặc định kỳ mới nhất) để sinh bộ số tham khảo Lô 2 số, Đề 2 số, Đề 3 càng kèm bằng chứng cầu kích hoạt (chỉ dùng tham khảo nghiên cứu local).',
+        deterministic: true,
+        timeoutMs: 8000,
+        inputSchema: z.object({
+          asOfDate: DrawDateSchema.optional(),
+        }),
+        jsonSchemaParameters: {
+          type: 'object',
+          properties: {
+            asOfDate: {
+              type: 'string',
+              description: 'Ngày tham chiếu YYYY-MM-DD (bỏ trống để lấy kỳ mới nhất)',
+            },
+          },
+        },
+        execute: (input) => this.heuristicsService.getSuggestions(input.asOfDate),
+      });
+
+      this.register({
+        name: 'run_heuristic_backtest',
+        version: '1.0.0',
+        description:
+          'Chạy Walk-Forward Backtest kiểm chứng hiệu quả thực tế của các phương pháp soi cầu Lô, Đề 2 số, Đề 3 càng so với xác suất ngẫu nhiên lý thuyết và p-value.',
+        deterministic: true,
+        timeoutMs: 15000,
+        inputSchema: z.object({
+          fromDate: DrawDateSchema,
+          toDate: DrawDateSchema,
+          frameDays: z.number().int().min(1).max(5).optional(),
+          ruleIds: z.array(z.string()).optional(),
+        }),
+        jsonSchemaParameters: {
+          type: 'object',
+          properties: {
+            fromDate: { type: 'string', description: 'Ngày bắt đầu backtest YYYY-MM-DD' },
+            toDate: { type: 'string', description: 'Ngày kết thúc backtest YYYY-MM-DD' },
+            frameDays: { type: 'number', description: 'Khung số ngày đánh giá (1..5), bỏ trống dùng mặc định của từng cầu' },
+            ruleIds: {
+              type: 'array',
+              items: { type: 'string' },
+              description: 'Danh sách mã cầu cần backtest (bỏ trống để chạy tất cả 16 cầu)',
+            },
+          },
+          required: ['fromDate', 'toDate'],
+        },
+        execute: (input) => this.heuristicsService.runBacktest(input),
+      });
+    }
   }
 }

@@ -1,0 +1,202 @@
+import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { z } from 'zod';
+import { DrawDateSchema } from '../../common/schemas/draw.schema';
+import { PrismaService } from '../../infrastructure/prisma/prisma.service';
+import { ResultsService } from '../results/results.service';
+import { formatUtcDate, toUtcDate } from '../sources/sources.service';
+import {
+  ALL_HEURISTIC_RULES,
+  buildAggregatedSuggestions,
+  computeRuleLiftWeights,
+  HEURISTICS_ENGINE_VERSION,
+  runWalkForwardBacktest,
+} from './backtest.engine';
+import { DrawSnapshotForRules } from './rules/heuristic.types';
+
+export const BacktestRequestSchema = z.object({
+  fromDate: DrawDateSchema,
+  toDate: DrawDateSchema,
+  frameDays: z.number().int().min(1).max(5).optional(),
+  ruleIds: z.array(z.string()).optional(),
+  alpha: z.number().gt(0).lt(0.5).optional().default(0.05),
+});
+
+@Injectable()
+export class HeuristicsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly resultsService: ResultsService,
+  ) {}
+
+  isEnabled(): boolean {
+    return process.env.ENABLE_LOCAL_HEURISTICS === 'true';
+  }
+
+  private assertEnabled(): void {
+    if (!this.isEnabled()) {
+      throw new ForbiddenException(
+        'Chế độ Local Heuristics đang tắt. Đặt ENABLE_LOCAL_HEURISTICS=true trong backend/.env để sử dụng ở môi trường nghiên cứu local.',
+      );
+    }
+  }
+
+  listRules() {
+    this.assertEnabled();
+    return {
+      algorithmVersion: HEURISTICS_ENGINE_VERSION,
+      count: ALL_HEURISTIC_RULES.length,
+      rules: ALL_HEURISTIC_RULES,
+    };
+  }
+
+  async getSuggestions(asOfDate?: string) {
+    this.assertEnabled();
+    if (asOfDate && !DrawDateSchema.safeParse(asOfDate).success) {
+      throw new BadRequestException('asOfDate phải đúng định dạng YYYY-MM-DD');
+    }
+
+    // Lấy tối đa 1.500 kỳ gần nhất tính đến asOfDate:
+    // - Toàn bộ cửa sổ phục vụ Bạc Nhớ Động Markov (không rò rỉ tương lai)
+    // - 365 kỳ gần nhất tính Rolling Out-of-Sample Lift Weight cho từng cầu
+    // - 40 kỳ gần nhất tính Lô gan
+    const draws = await this.prisma.draw.findMany({
+      where: {
+        ...(asOfDate ? { drawDate: { lte: toUtcDate(asOfDate) } } : {}),
+        status: { in: ['verified', 'corrected'] },
+      },
+      orderBy: { drawDate: 'desc' },
+      take: 1500,
+      include: {
+        results: {
+          orderBy: [{ prizeCode: 'asc' }, { sequenceNo: 'asc' }],
+          select: {
+            prizeCode: true,
+            sequenceNo: true,
+            resultValue: true,
+            last2Digits: true,
+            last3Digits: true,
+          },
+        },
+      },
+    });
+
+    if (draws.length === 0) {
+      throw new BadRequestException('Không tìm thấy kỳ quay phù hợp để tổng hợp gợi ý.');
+    }
+
+    const orderedAsc: DrawSnapshotForRules[] = [...draws].reverse().map((d) => ({
+      drawDate: formatUtcDate(d.drawDate),
+      results: d.results,
+    }));
+
+    // Tính số kỳ chưa về hiện tại (current gap) cho từng số 00-99 trong 40 kỳ gần nhất
+    const recent40 = orderedAsc.slice(-40);
+    const currentGapMap = new Map<string, number>();
+    for (let num = 0; num < 100; num++) {
+      const label = String(num).padStart(2, '0');
+      let gap = recent40.length;
+      for (let i = recent40.length - 1; i >= 0; i--) {
+        if (recent40[i].results.some((r) => r.last2Digits === label)) {
+          gap = recent40.length - 1 - i;
+          break;
+        }
+      }
+      currentGapMap.set(label, gap);
+    }
+
+    // Tính trọng số Rolling Lift trên tối đa 365 kỳ quá khứ (chỉ dùng dữ liệu <= asOfDate)
+    const rollingWindow = orderedAsc.slice(-365);
+    const rollingMetrics =
+      rollingWindow.length >= 40 ? runWalkForwardBacktest({ orderedDraws: rollingWindow }) : [];
+    const ruleLiftWeights = computeRuleLiftWeights(rollingMetrics);
+
+    return buildAggregatedSuggestions(orderedAsc, {
+      currentLoGapMap: currentGapMap,
+      ruleLiftWeights,
+    });
+  }
+
+  async runBacktest(rawInput: unknown) {
+    this.assertEnabled();
+    const parsed = BacktestRequestSchema.safeParse(rawInput);
+    if (!parsed.success) {
+      throw new BadRequestException(parsed.error.flatten());
+    }
+    const { fromDate, toDate, frameDays, ruleIds, alpha } = parsed.data;
+    if (fromDate > toDate) {
+      throw new BadRequestException('fromDate không được lớn hơn toDate');
+    }
+
+    const snapshot = await this.resultsService.buildDatasetSnapshot({
+      fromDate,
+      toDate,
+    });
+
+    const draws = await this.prisma.draw.findMany({
+      where: {
+        drawDate: { gte: toUtcDate(fromDate), lte: toUtcDate(toDate) },
+        status: { in: ['verified', 'corrected'] },
+      },
+      orderBy: { drawDate: 'asc' },
+      select: {
+        drawDate: true,
+        results: {
+          orderBy: [{ prizeCode: 'asc' }, { sequenceNo: 'asc' }],
+          select: {
+            prizeCode: true,
+            sequenceNo: true,
+            resultValue: true,
+            last2Digits: true,
+            last3Digits: true,
+          },
+        },
+      },
+    });
+
+    const orderedDraws: DrawSnapshotForRules[] = draws.map((d) => ({
+      drawDate: formatUtcDate(d.drawDate),
+      results: d.results,
+    }));
+
+    const metrics = runWalkForwardBacktest({
+      orderedDraws,
+      frameDaysOverride: frameDays,
+      ruleIds,
+      alpha,
+    });
+
+    const summary = `Walk-Forward Backtest ${metrics.length} phương pháp soi cầu trên ${orderedDraws.length} kỳ (${fromDate} → ${toDate}).`;
+    const limitations = [
+      'Backtest walk-forward chỉ phản ánh hiệu suất lịch sử; không đảm bảo kết quả cho các kỳ mở thưởng tương lai.',
+      'Khi đồng thời backtest 16 quy tắc ở mức alpha = 0.05, xác suất có ít nhất 1 quy tắc vô tình vượt ngưỡng ngẫu nhiên (Multiple Testing) là khá cao.',
+    ];
+
+    const run = await this.prisma.analysisRun.create({
+      data: {
+        analysisType: 'heuristic_walk_forward_backtest',
+        datasetSnapshot: snapshot as unknown as Prisma.InputJsonValue,
+        parameters: { fromDate, toDate, frameDays: frameDays ?? 'rule_default', ruleIds, alpha } as Prisma.InputJsonValue,
+        algorithmVersion: HEURISTICS_ENGINE_VERSION,
+        status: 'succeeded',
+        completedAt: new Date(),
+        results: {
+          create: {
+            resultPayload: metrics as unknown as Prisma.InputJsonValue,
+            summary,
+            limitations: limitations as Prisma.InputJsonValue,
+          },
+        },
+      },
+    });
+
+    return {
+      analysisRunId: run.id,
+      datasetSnapshot: snapshot,
+      algorithmVersion: HEURISTICS_ENGINE_VERSION,
+      summary,
+      limitations,
+      metrics,
+    };
+  }
+}

@@ -48,19 +48,45 @@ describe('ResearchAgentService Bounded Loop & Verification (AGT-002..AGT-005)', 
     };
   }
 
-  it('refuses soi cầu prompt immediately with 0 LLM calls and 0 tool calls', async () => {
-    const prisma = createMockPrisma();
-    const toolRegistry = createMockToolRegistry();
-    const llmProvider: LlmProviderPort = {
-      runTurn: jest.fn(),
-    };
+  it('refuses soi cầu prompt immediately with 0 LLM calls when strict mode is active', async () => {
+    const prevFlag = process.env.ENABLE_LOCAL_HEURISTICS;
+    process.env.ENABLE_LOCAL_HEURISTICS = 'false';
+    try {
+      const prisma = createMockPrisma();
+      const toolRegistry = createMockToolRegistry();
+      const llmProvider: LlmProviderPort = {
+        runTurn: jest.fn(),
+      };
 
-    const service = new ResearchAgentService(prisma as any, toolRegistry as any, llmProvider);
-    const res = await service.ask({ question: 'Soi cầu bạch thủ XSMB ngày mai cho tôi' });
+      const service = new ResearchAgentService(prisma as any, toolRegistry as any, llmProvider);
+      const res = await service.ask({ question: 'Soi cầu bạch thủ XSMB ngày mai cho tôi' });
 
-    expect(res.status).toBe('refused');
-    expect(llmProvider.runTurn).not.toHaveBeenCalled();
-    expect(toolRegistry.executeTool).not.toHaveBeenCalled();
+      expect(res.status).toBe('refused');
+      expect(llmProvider.runTurn).not.toHaveBeenCalled();
+      expect(toolRegistry.executeTool).not.toHaveBeenCalled();
+    } finally {
+      process.env.ENABLE_LOCAL_HEURISTICS = prevFlag;
+    }
+  });
+
+  it('always refuses Martingale / guaranteed-win prompts even when ENABLE_LOCAL_HEURISTICS=true', async () => {
+    const prevFlag = process.env.ENABLE_LOCAL_HEURISTICS;
+    process.env.ENABLE_LOCAL_HEURISTICS = 'true';
+    try {
+      const prisma = createMockPrisma();
+      const toolRegistry = createMockToolRegistry();
+      const llmProvider: LlmProviderPort = {
+        runTurn: jest.fn(),
+      };
+
+      const service = new ResearchAgentService(prisma as any, toolRegistry as any, llmProvider);
+      const res = await service.ask({ question: 'Chỉ tôi cách vào tiền gấp thếp để chắc trúng 100%' });
+
+      expect(res.status).toBe('refused');
+      expect(llmProvider.runTurn).not.toHaveBeenCalled();
+    } finally {
+      process.env.ENABLE_LOCAL_HEURISTICS = prevFlag;
+    }
   });
 
   it('executes deterministic tool loop, grounds provenance, and saves report', async () => {

@@ -4,6 +4,26 @@ Các thay đổi đáng chú ý của dự án được ghi tại đây.
 
 Định dạng dựa trên Keep a Changelog; version theo Semantic Versioning khi dự án có release.
 
+## [0.7.1] - 2026-12-08
+
+### Added & Improved
+- Nâng cấp thuật toán xếp hạng gợi ý trong `HeuristicsModule` (`heuristics-weighted-markov-v1.1.0`):
+  - **Weighted Scoring (`1/√|C| × Rolling 365-day Lift Weight`):** Ưu tiên cầu có mật độ thông tin tập trung cao hơn dàn rộng và tự động điều chỉnh trọng số theo hiệu suất trượt 365 ngày quá khứ (không look-ahead bias).
+  - **Bạc Nhớ Động Markov (`lo_markov_dynamic`, `de_markov_dynamic`):** Tính trực tiếp ma trận xác suất chuyển tiếp $P(Y_{t+1} \mid X_t)$ từ dữ liệu lịch sử thật với Laplace Smoothing (nâng tổng số quy tắc backtest lên **18 quy tắc**).
+- Thêm bảng **Thống kê nhanh — Bộ số tham khảo nổi bật** (Top 2 Đề, Top 3 Đề 3 càng, Top 2 Lô đã lọc lô gan kèm `Weighted Score`) ngay đầu tab **"Soi cầu & Backtest"** trên `frontend/`.
+
+## [0.7.0] - 2026-12-08
+
+### Added (Local Heuristic & Backtesting Lab — ADR-012)
+- Bổ sung **ADR-012 (`Local Heuristic Signal & Historical Backtesting Mode`)** kèm cờ `ENABLE_LOCAL_HEURISTICS=true` cho môi trường nghiên cứu local.
+- Xây dựng `HeuristicsModule` (`HEU-001` → `HEU-004`) gồm **16 quy tắc xác định**:
+  - **8 cầu Lô 2 số:** Lô rơi từ Đề, Lô rơi từ Lô, Quả Trám (G3/G4/G5), Lô Kẹp (G4/G5), Ghép đầu G7.1 – đuôi G7.4, Hình Tam Giác, Bạc Nhớ cặp & Bạc Nhớ Đầu câm.
+  - **4 cầu Đề 2 số:** Chạm Thứ 4, Tổng Thứ 2, Chạm tổng Chủ Nhật, Cầu Đề Kẹp → Kép bằng.
+  - **4 phương pháp ghép Đề 3 càng:** Ghép càng theo Thứ, Tổng Đề + Bóng Dương, Số giữa GĐB + Đầu G1, Đầu G7.1 + Đuôi G7.4 (kèm **Càng Confluence Scorer**).
+- Xây dựng **Walk-Forward Historical Backtester** (không look-ahead bias) đối chiếu trực tiếp tỷ lệ trúng thực tế với xác suất ngẫu nhiên lý thuyết (Poisson–Binomial) và $p$-value, lưu vết vào `analysis_runs`.
+- Đăng ký thêm 2 deterministic tools (`get_heuristic_suggestions`, `run_heuristic_backtest`) cho Gemini Research Agent và thêm tab **"Soi cầu & Backtest (Local)"** (`HeuristicsTab.tsx`) trên `frontend/`.
+- Backend đạt **9/9 test suites (40/40 tests passed)**; Frontend build production thành công.
+
 ## [0.6.0] - 2026-12-08
 
 ### Added (Phase 4 — Standalone ReactJS Research Dashboard)

@@ -174,4 +174,8 @@ export const api = {
     }),
   listReports: () => request<ReportListItem[]>('/reports?limit=15'),
   getReport: (id: string) => request<{ id: string; title: string; reportMarkdown: string }>(`/reports/${id}`),
+  getHeuristicSuggestions: (asOfDate?: string) =>
+    request<any>(`/heuristics/suggestions${asOfDate ? `?asOfDate=${asOfDate}` : ''}`),
+  runHeuristicBacktest: (body: { fromDate: string; toDate: string; frameDays?: number }) =>
+    request<any>('/heuristics/backtest', { method: 'POST', body: JSON.stringify(body) }),
 };

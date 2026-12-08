@@ -27,6 +27,11 @@ Cập nhật trạng thái bằng: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`.
 | AGT-005 | Golden Eval & Red-team Refusal test suite | 3 | DONE | `policy-guard.spec.ts` (14 cases) & `research-agent.service.spec.ts` |
 | OPS-001 | Logging, token tracking & tracing | 4 | TODO | Token tracking đã có trong `agent_sessions`; chờ OpenTelemetry |
 | WEB-001 | ReactJS Research Dashboard (`frontend/` độc lập bằng `pnpm`) | 4 | DONE | 4 màn hình: Overview, Frequency/Gap Charts, Statistical Lab & AI Agent Console |
+| HEU-001 | ADR-012 & cấu hình `ENABLE_LOCAL_HEURISTICS` | 4 | DONE | Cập nhật governance cho chế độ nghiên cứu local |
+| HEU-002 | Bộ quy tắc xác định Đề 2 số, Đề 3 càng (4 phương pháp ghép) & Lô 2 số | 4 | DONE | 16 quy tắc xác định (`de-rules`, `de-3cang-rules`, `lo-rules`) |
+| HEU-003 | Candidate Aggregator & Walk-Forward Backtester + REST API | 4 | DONE | `HeuristicsModule` + Poisson–Binomial random baseline + `pValue` |
+| HEU-004 | Tích hợp ToolRegistry & cập nhật PolicyGuard (local mode) | 4 | DONE | Thêm `get_heuristic_suggestions`, `run_heuristic_backtest` |
+| HEU-005 | Frontend Tab `"Soi cầu & Backtest"` (`HeuristicsTab.tsx`) | 4 | DONE | Gợi ý tham khảo + biểu đồ Recharts Backtest Leaderboard |
 | OPS-002 | CI/CD and deployment | 5 | TODO | |
 
 ## Definition of Done

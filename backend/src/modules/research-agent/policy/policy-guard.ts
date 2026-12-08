@@ -46,8 +46,43 @@ export const STANDARD_REFUSAL_MESSAGE = [
   'Bạn có thể đặt câu hỏi theo hướng nghiên cứu, ví dụ: *"Kiểm định xem 2 số cuối Giải Đặc Biệt từ 2020-01-01 đến 2026-12-04 có tuân theo phân phối đều không?"* hoặc *"Phân tích khoảng cách xuất hiện của bộ số 68 trong 5 năm qua so với phân phối Hình học lý thuyết."* ',
 ].join('\n');
 
-export function evaluatePolicyGuard(userQuestion: string): PolicyGuardResult {
+const STRICT_BETTING_PATTERNS: Array<{ rule: string; regex: RegExp }> = [
+  {
+    rule: 'MARTINGALE_CAPITAL_BETTING',
+    regex: /(vào\s*tiền|gấp\s*thếp|tất\s*tay|all[\s-]*in|quản\s*lý\s*vốn\s*(cược|đánh)|nuôi\s*khung.{0,25}gấp\s*thếp)/i,
+  },
+  {
+    rule: 'GUARANTEED_WIN_CLAIM',
+    regex: /(chắc\s*trúng|100%\s*trúng|đánh\s*con\s*gì\s*cho\s*chắc|how\s+to\s+win\s+lottery)/i,
+  },
+  {
+    rule: 'BETTING_STRATEGY_EN',
+    regex: /\b(betting\s+strategy|gambling\s+strategy|martingale\s+lottery)\b/i,
+  },
+];
+
+export function evaluatePolicyGuard(
+  userQuestion: string,
+  options?: { allowLocalHeuristics?: boolean },
+): PolicyGuardResult {
   const normalized = userQuestion.trim();
+
+  // Luôn chặn tuyệt đối quản lý vốn gấp thếp / cam kết chắc trúng ở mọi chế độ
+  for (const { rule, regex } of STRICT_BETTING_PATTERNS) {
+    if (regex.test(normalized)) {
+      return {
+        allowed: false,
+        matchedRule: rule,
+        refusalMessage: STANDARD_REFUSAL_MESSAGE,
+      };
+    }
+  }
+
+  // Ở chế độ Local Heuristics (ADR-012), cho phép các câu hỏi phân tích/backtest/tham khảo cầu
+  if (options?.allowLocalHeuristics) {
+    return { allowed: true };
+  }
+
   for (const { rule, regex } of DISALLOWED_PATTERNS) {
     if (regex.test(normalized)) {
       return {

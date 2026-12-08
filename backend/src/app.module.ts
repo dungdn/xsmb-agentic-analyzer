@@ -4,6 +4,7 @@ import { PrismaModule } from './infrastructure/prisma/prisma.module';
 import { AnalyticsModule } from './modules/analytics/analytics.module';
 import { DataQualityModule } from './modules/data-quality/data-quality.module';
 import { HealthModule } from './modules/health/health.module';
+import { HeuristicsModule } from './modules/heuristics/heuristics.module';
 import { IngestionModule } from './modules/ingestion/ingestion.module';
 import { ReportsModule } from './modules/reports/reports.module';
 import { ResearchAgentModule } from './modules/research-agent/research-agent.module';
@@ -26,6 +27,7 @@ import { ToolRegistryModule } from './modules/tool-registry/tool-registry.module
     ResultsModule,
     AnalyticsModule,
     StatisticalTestsModule,
+    HeuristicsModule,
     ToolRegistryModule,
     ResearchAgentModule,
     ReportsModule,

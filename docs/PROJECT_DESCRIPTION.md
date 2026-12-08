@@ -63,11 +63,11 @@ Việc chọn dữ liệu XSMB làm môi trường nghiên cứu (testbed) mang 
 - Báo cáo, lịch sử chạy và audit log.
 
 ### Out of scope
-- Tạo số hoặc danh sách số để đánh cược.
-- Soi cầu, tính cầu hoặc khuyến nghị đặt cược.
-- Tính toán chiến thuật nhằm tối ưu hoạt động cá cược.
-- Tuyên bố có thể dự đoán kết quả xổ số.
+- Cam kết chắc trúng hoặc tuyên bố có thể dự đoán chắc chắn kết quả xổ số.
+- Tính toán chiến thuật quản lý vốn cá cược / chia tiền gấp thếp (Martingale).
 - Tích hợp nạp tiền, thanh toán cược hoặc nền tảng cá cược.
+
+> **Chế độ nghiên cứu Local (`ENABLE_LOCAL_HEURISTICS=true`, ADR-012):** Cho phép mô phỏng xác định các quy tắc soi cầu truyền thống (Đề 2 số, Đề 3 càng, Lô 2 số) để sinh bộ số tham khảo **kèm bắt buộc kết quả Backtest lịch sử và đối chiếu xác suất ngẫu nhiên lý thuyết** phục vụ học tập và tự đánh giá.
 
 ## 7. Nguyên tắc sản phẩm
 

@@ -89,6 +89,17 @@ Ghi lại quyết định kiến trúc quan trọng. Mỗi quyết định nên 
   - Đồng bộ contract API giữa `backend/` và `frontend/` thông qua **OpenAPI Spec** (`/api/docs-json` do NestJS xuất ra, kết hợp `openapi-typescript` phía frontend ở Phase 4).
 - **Consequences:** Tách biệt 100% vòng đời vận hành/triển khai giữa backend và frontend, tránh lỗi workspace resolution với Prisma/Jest, đồng thời vẫn giữ type-safety API contract qua OpenAPI.
 
+## ADR-012 — Local Heuristic Signal & Historical Backtesting Mode
+
+- **Date:** 2026-12-08
+- **Status:** Accepted (Local Research Mode Only)
+- **Context:** Chủ dự án muốn mở rộng hệ thống chạy local cho mục đích học tập & nghiên cứu chuyên sâu: mô phỏng các phương pháp soi cầu XSMB dân gian (`docs/improvement/cac_phuong_phap_soi_cau_lo_de.md`) để sinh số tham khảo (Đề 2 số, Đề 3 càng, Lô 2 số) và tự đánh giá hiệu quả thực tế của từng phương pháp.
+- **Decision:** Bổ sung `HeuristicsModule` chạy sau cờ cấu hình `ENABLE_LOCAL_HEURISTICS=true` (môi trường local):
+  - Cài đặt các quy tắc dân gian (Đề 2 số, 4 phương pháp ghép Đề 3 càng, Lô 2 số) dưới dạng pure deterministic functions.
+  - **Bắt buộc** đi kèm **Walk-Forward Historical Backtester** (không look-ahead bias) đối chiếu tỷ lệ trúng thực tế với xác suất ngẫu nhiên lý thuyết và $p$-value (Binomial test) trên toàn bộ dữ liệu lịch sử.
+  - **Giữ nguyên ranh giới an toàn:** Không xây dựng chức năng quản lý vốn cá cược/gấp thếp (Martingale `1:2:4`, `1:3:10`), không cam kết dự đoán tương lai, luôn gắn nhãn tham khảo nghiên cứu.
+- **Consequences:** Biến các phương pháp soi cầu truyền thống thành một phòng thí nghiệm Backtesting định lượng minh bạch, cho phép người dùng và AI Research Agent kiểm chứng trực tiếp tính hiệu quả của từng quy tắc trên 21 năm dữ liệu thật.
+
 ## ADR template
 
 ### ADR-XXX — Title
