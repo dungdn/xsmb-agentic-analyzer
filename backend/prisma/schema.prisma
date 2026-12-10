@@ -240,3 +240,22 @@ model ForwardTestEntry {
   @@index([asOfDate, status])
   @@map("forward_test_entries")
 }
+
+model ComputerizedDraw {
+  id          String   @id @default(uuid()) @db.Uuid
+  gameType    String   @map("game_type") @db.VarChar(30) // DIEN_TOAN_123 | THAN_TAI_4
+  drawDate    DateTime @map("draw_date") @db.Date
+  part1       String   @map("part_1") @db.VarChar(4)
+  part2       String?  @map("part_2") @db.Char(2)
+  part3       String?  @map("part_3") @db.Char(3)
+  fullCode    String   @map("full_code") @db.VarChar(16)
+  status      String   @default("verified") @db.VarChar(20)
+  sourceId    String?  @map("source_id") @db.Uuid
+  rawPayload  Json     @map("raw_payload") @db.JsonB
+  payloadHash String   @map("payload_hash") @db.VarChar(128)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@unique([gameType, drawDate])
+  @@index([gameType, drawDate])
+  @@map("computerized_draws")
+}

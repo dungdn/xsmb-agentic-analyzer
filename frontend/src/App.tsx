@@ -1,12 +1,13 @@
-import { BarChart3, Bot, Compass, Database, FlaskConical } from 'lucide-react';
+import { BarChart3, Bot, Compass, Database, FlaskConical, Hash } from 'lucide-react';
 import { useState } from 'react';
 import { AnalyticsTab } from './components/AnalyticsTab';
+import { DienToan123Tab } from './components/DienToan123Tab';
 import { HeuristicsTab } from './components/HeuristicsTab';
 import { OverviewTab } from './components/OverviewTab';
 import { ResearchAgentTab } from './components/ResearchAgentTab';
 import { StatisticalLabTab } from './components/StatisticalLabTab';
 
-type TabKey = 'overview' | 'analytics' | 'stats' | 'heuristics' | 'agent';
+type TabKey = 'overview' | 'analytics' | 'stats' | 'heuristics' | 'dt123' | 'agent';
 
 export function App() {
   const [activeTab, setActiveTab] = useState<TabKey>('overview');
@@ -51,6 +52,12 @@ export function App() {
           <Compass size={16} /> Soi cầu &amp; Backtest (Local)
         </button>
         <button
+          className={`tab-btn ${activeTab === 'dt123' ? 'active' : ''}`}
+          onClick={() => setActiveTab('dt123')}
+        >
+          <Hash size={16} /> Điện toán 1-2-3
+        </button>
+        <button
           className={`tab-btn ${activeTab === 'agent' ? 'active' : ''}`}
           onClick={() => setActiveTab('agent')}
         >
@@ -63,6 +70,7 @@ export function App() {
         {activeTab === 'analytics' && <AnalyticsTab />}
         {activeTab === 'stats' && <StatisticalLabTab />}
         {activeTab === 'heuristics' && <HeuristicsTab />}
+        {activeTab === 'dt123' && <DienToan123Tab />}
         {activeTab === 'agent' && <ResearchAgentTab />}
       </main>
     </div>

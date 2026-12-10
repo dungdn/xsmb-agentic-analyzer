@@ -199,4 +199,18 @@ export const api = {
       body: JSON.stringify({ asOfDate }),
     }),
   reconcileJournal: () => request<any>('/heuristics/journal/reconcile', { method: 'POST' }),
+  getDt123Summary: () => request<any>('/computerized/dt123/summary'),
+  syncDt123: (days: 30 | 90 | 200 = 200) =>
+    request<any>('/computerized/dt123/sync', {
+      method: 'POST',
+      body: JSON.stringify({ days }),
+    }),
+  getDt123Analytics: () => request<any>('/computerized/dt123/analytics'),
+  getDt123Suggestions: () => request<any>('/computerized/dt123/suggestions'),
+  runDt123Backtest: () => request<any>('/computerized/dt123/backtest', { method: 'POST' }),
+  backfillDt123: (body: { fromDate: string; toDate: string; delayMs?: number }) =>
+    request<any>('/computerized/dt123/backfill', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
 };
