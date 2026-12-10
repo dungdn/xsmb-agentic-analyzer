@@ -40,6 +40,22 @@ export const DE_RULES_META: HeuristicRuleMeta[] = [
     description:
       'Khi GĐB xuất hiện cấu trúc kẹp (ABA, AAB hoặc BAA), kích hoạt tín hiệu dàn Đề Kép Bằng (00, 11, ..., 99).',
   },
+  {
+    id: 'de_gdb_kep_cham_ke',
+    name: 'Chạm Đề từ số kề trước Kép Đuôi GĐB (ABCXX → chạm C)',
+    category: 'DE',
+    defaultFrameDays: 3,
+    description:
+      'Khi 2 số cuối GĐB về kép bằng (ABCXX), lấy chữ số hàng trăm C kề trước kép làm dàn chạm 19 số khung 3 ngày.',
+  },
+  {
+    id: 'de_gdb_kep_cham_bong',
+    name: 'Chạm Đề Kép & Bóng Dương khi Đề về Kép (XX → chạm X & bóng)',
+    category: 'DE',
+    defaultFrameDays: 3,
+    description:
+      'Khi Đề về kép bằng XX, lấy chính chữ số X và bóng dương (X+5 mod 10) làm dàn chạm 36 số khung 3 ngày.',
+  },
 ];
 
 function buildChamDan(digit: string): string[] {
@@ -162,6 +178,33 @@ export function evaluateDeRules(recentDraws: DrawSnapshotForRules[]): RuleSignal
         frameDays: 3,
         candidates: [...KEP_BANG_DAN],
         evidence: `GĐB (${latest.drawDate}) = ${latestDb} xuất hiện cụm kẹp "${matchedPattern}" → Tín hiệu dàn Đề Kép Bằng (10 số).`,
+      });
+    }
+
+    // 5 & 6: Khi Đề (2 số cuối GĐB) về Kép bằng (ABCXX)
+    if (latestDb[3] === latestDb[4]) {
+      const x = latestDb[3];
+      const prevDigit = latestDb[2];
+      const bongDuong = String((Number(x) + 5) % 10);
+
+      signals.push({
+        ruleId: 'de_gdb_kep_cham_ke',
+        ruleName: DE_RULES_META[4].name,
+        category: 'DE',
+        triggered: true,
+        frameDays: 3,
+        candidates: buildChamDan(prevDigit),
+        evidence: `GĐB (${latest.drawDate}) = ${latestDb} về kép đuôi "${x}${x}" → lấy số kề trước "${prevDigit}" làm dàn chạm ${prevDigit} (19 số).`,
+      });
+
+      signals.push({
+        ruleId: 'de_gdb_kep_cham_bong',
+        ruleName: DE_RULES_META[5].name,
+        category: 'DE',
+        triggered: true,
+        frameDays: 3,
+        candidates: dedupeSorted([...buildChamDan(x), ...buildChamDan(bongDuong)]),
+        evidence: `Đề (${latest.drawDate}) về kép "${x}${x}" → nuôi dàn chạm ${x} & bóng dương ${bongDuong} (36 số, khung 3 ngày).`,
       });
     }
   }

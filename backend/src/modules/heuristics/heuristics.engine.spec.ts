@@ -116,4 +116,43 @@ describe('Heuristics Rules & Backtest Math (HEU-002..HEU-003)', () => {
     expect(ranked[0].number).toBe('88');
     expect(ranked[0].weightedScore).toBeGreaterThan(ranked.find((r) => r.number === '00')!.weightedScore);
   });
+
+  it('triggers GDB Kep Lo & De rules accurately for tail kep (45188, 45144) and head kep (33819)', () => {
+    const tailKep88 = makeSyntheticDraw('2026-12-03', { DB: ['45188'] });
+    expect(evaluateLoRules([tailKep88]).find((s) => s.ruleId === 'lo_gdb_kep_ghep')?.candidates).toEqual([
+      '45',
+      '48',
+      '54',
+      '58',
+      '84',
+      '85',
+    ]);
+
+    const tailKepDraw = makeSyntheticDraw('2026-12-03', { DB: ['45144'] });
+    const loTailSignals = evaluateLoRules([tailKepDraw]);
+    const deTailSignals = evaluateDeRules([tailKepDraw]);
+
+    expect(loTailSignals.find((s) => s.ruleId === 'lo_gdb_kep_ghep')?.candidates).toEqual([
+      '44',
+      '45',
+      '54',
+    ]);
+    expect(loTailSignals.find((s) => s.ruleId === 'lo_gdb_kep_roi_bong')?.candidates).toEqual([
+      '11',
+      '44',
+      '99',
+    ]);
+    expect(deTailSignals.find((s) => s.ruleId === 'de_gdb_kep_cham_ke')?.candidates).toHaveLength(19);
+    expect(deTailSignals.find((s) => s.ruleId === 'de_gdb_kep_cham_bong')?.candidates).toHaveLength(36);
+
+    const headKepDraw = makeSyntheticDraw('2026-12-04', { DB: ['33819'] });
+    const loHeadSignals = evaluateLoRules([headKepDraw]);
+    expect(loHeadSignals.find((s) => s.ruleId === 'lo_gdb_kep_ghep')?.candidates).toEqual([
+      '19',
+      '39',
+      '91',
+      '93',
+    ]);
+    expect(loHeadSignals.find((s) => s.ruleId === 'lo_gdb_kep_roi_bong')).toBeUndefined();
+  });
 });

@@ -65,7 +65,44 @@ export const LO_RULES_META: HeuristicRuleMeta[] = [
     defaultFrameDays: 1,
     description: 'Phát hiện đầu số (0–9) không xuất hiện trong 27 giải kỳ trước → gợi ý bộ số trả lại theo Bạc Nhớ.',
   },
+  {
+    id: 'lo_gdb_kep_ghep',
+    name: 'Ghép Lô từ GĐB xuất hiện Kép (Đuôi / Đầu / Giữa)',
+    category: 'LO',
+    defaultFrameDays: 2,
+    description:
+      'Khi GĐB có 2 chữ số liền nhau giống nhau (kép): nếu kép ở đuôi (ABCXX) ghép AB-BA, AX-XA & BX-XB; nếu kép ở đầu/giữa (XXCDE) ghép DE-ED & X-E.',
+  },
+  {
+    id: 'lo_gdb_kep_roi_bong',
+    name: 'Lô Rơi Kép Đuôi GĐB & Bóng Âm/Dương',
+    category: 'LO',
+    defaultFrameDays: 2,
+    description:
+      'Khi Đề (2 số cuối GĐB) về kép bằng XX → gợi ý chính con XX cùng kép bóng dương (0-5,1-6,2-7,3-8,4-9) và bóng âm (1-4,2-9,3-6,5-8,0-7).',
+  },
 ];
+
+const BONG_AM_MAP: Record<string, string> = {
+  '0': '7',
+  '7': '0',
+  '1': '4',
+  '4': '1',
+  '2': '9',
+  '9': '2',
+  '3': '6',
+  '6': '3',
+  '5': '8',
+  '8': '5',
+};
+
+function getBongDuongDigit(d: string): string {
+  return String((Number(d) + 5) % 10);
+}
+
+function getBongAmDigit(d: string): string {
+  return BONG_AM_MAP[d] ?? d;
+}
 
 const BAC_NHO_CAP_TABLE: Array<{ triggers: string[]; suggests: string[] }> = [
   { triggers: ['01', '10'], suggests: ['06', '60', '89', '98'] },
@@ -282,6 +319,61 @@ export function evaluateLoRules(recentDraws: DrawSnapshotForRules[]): RuleSignal
       candidates: dedupeSorted(camCandidates),
       evidence: `Đầu câm kỳ ${latest.drawDate}: [${mutedHeads.join(', ')}] → Gợi ý Bạc Nhớ: ${dedupeSorted(camCandidates).join(', ')}.`,
     });
+  }
+
+  // 9. Ghép Lô từ GĐB xuất hiện Kép (ở đuôi ABCXX hoặc đầu/giữa XXCDE)
+  if (dbVal && dbVal.length === 5) {
+    const isTailKep = dbVal[3] === dbVal[4];
+    const isHeadOrMidKep = dbVal[0] === dbVal[1] || dbVal[1] === dbVal[2] || dbVal[2] === dbVal[3];
+
+    if (isTailKep) {
+      const kepDigit = dbVal[3];
+      const candidates = dedupeSorted([
+        ...getReversePair(`${dbVal[0]}${dbVal[1]}`),
+        ...getReversePair(`${dbVal[0]}${kepDigit}`),
+        ...getReversePair(`${dbVal[1]}${kepDigit}`),
+      ]);
+      signals.push({
+        ruleId: 'lo_gdb_kep_ghep',
+        ruleName: LO_RULES_META[8].name,
+        category: 'LO',
+        triggered: true,
+        frameDays: 2,
+        candidates,
+        evidence: `GĐB (${latest.drawDate}) = ${dbVal} về kép đuôi "${kepDigit}${kepDigit}" → ghép 2 số đầu & số kép: ${candidates.join(', ')}.`,
+      });
+    } else if (isHeadOrMidKep) {
+      const candidates = dedupeSorted([
+        ...getReversePair(`${dbVal[3]}${dbVal[4]}`),
+        ...getReversePair(`${dbVal[0]}${dbVal[4]}`),
+      ]);
+      signals.push({
+        ruleId: 'lo_gdb_kep_ghep',
+        ruleName: LO_RULES_META[8].name,
+        category: 'LO',
+        triggered: true,
+        frameDays: 2,
+        candidates,
+        evidence: `GĐB (${latest.drawDate}) = ${dbVal} xuất hiện kép ở đầu/giữa → ghép 2 số cuối & đầu-cuối: ${candidates.join(', ')}.`,
+      });
+    }
+
+    // 10. Lô rơi từ Kép Đuôi GĐB & Bóng Âm/Dương
+    if (isTailKep) {
+      const x = dbVal[3];
+      const bd = getBongDuongDigit(x);
+      const ba = getBongAmDigit(x);
+      const candidates = dedupeSorted([`${x}${x}`, `${bd}${bd}`, `${ba}${ba}`]);
+      signals.push({
+        ruleId: 'lo_gdb_kep_roi_bong',
+        ruleName: LO_RULES_META[9].name,
+        category: 'LO',
+        triggered: true,
+        frameDays: 2,
+        candidates,
+        evidence: `Đề (${latest.drawDate}) về kép bằng "${x}${x}" → Lô rơi kép & bóng dương (${bd}${bd}) / bóng âm (${ba}${ba}): ${candidates.join(', ')}.`,
+      });
+    }
   }
 
   return signals;
