@@ -178,4 +178,25 @@ export const api = {
     request<any>(`/heuristics/suggestions${asOfDate ? `?asOfDate=${asOfDate}` : ''}`),
   runHeuristicBacktest: (body: { fromDate: string; toDate: string; frameDays?: number }) =>
     request<any>('/heuristics/backtest', { method: 'POST', body: JSON.stringify(body) }),
+  syncRss: (forceBeforeCutoff = false) =>
+    request<any>('/ingestion/sync-rss', {
+      method: 'POST',
+      body: JSON.stringify({ forceBeforeCutoff }),
+    }),
+  getHeatmap: (params: {
+    fromDate: string;
+    toDate: string;
+    prizeCodes: string;
+    stationCode: string;
+  }) =>
+    request<any>(
+      `/analytics/heatmap?fromDate=${params.fromDate}&toDate=${params.toDate}&prizeCodes=${params.prizeCodes}&stationCode=${params.stationCode}`,
+    ),
+  listJournal: () => request<any>('/heuristics/journal?limit=30'),
+  createJournalSnapshot: (asOfDate?: string) =>
+    request<any>('/heuristics/journal/snapshot', {
+      method: 'POST',
+      body: JSON.stringify({ asOfDate }),
+    }),
+  reconcileJournal: () => request<any>('/heuristics/journal/reconcile', { method: 'POST' }),
 };

@@ -4,6 +4,14 @@ Các thay đổi đáng chú ý của dự án được ghi tại đây.
 
 Định dạng dựa trên Keep a Changelog; version theo Semantic Versioning khi dự án có release.
 
+## [0.8.0] - 2026-12-09
+
+### Added
+- **Forward-Testing Journal (`forward_test_entries`):** Thêm bảng mới trong PostgreSQL (`migration 20261209123607_add_forward_test_journal`) cùng bộ API `GET /api/v1/heuristics/journal`, `POST /journal/snapshot`, `POST /journal/reconcile` theo chuẩn **Top 2 Đề, Top 2 Đề 3 càng, Top 3 Lô** (tự động chấm điểm khi có kỳ quay mới).
+- **1-Click RSS Sync trên UI:** Thêm nút **"Đồng bộ RSS ngay"** trên `OverviewTab` tự động kéo kỳ quay mới nhất (sau 19:00 UTC+7) và tự động đối soát các bản ghi Forward-Test đang chờ.
+- **Heatmap 10×10 (`00–99`) & Lọc theo Đài mở thưởng:** Thêm API `GET /api/v1/analytics/heatmap` và bảng nhiệt 10×10 trực quan trên `AnalyticsTab` hỗ trợ 3 chế độ màu (**Lô gan**, **Tần suất**, **Z-score**) và lọc riêng từng đài (`HANOI`, `QUANGNINH`, `BACNINH`, `HAIPHONG`, `NAMDINH`, `THAIBINH`).
+- **UI HeuristicsTab:** Bổ sung cột & khung Note phương pháp soi cầu liên quan trong cả 2 bảng Lô & Đề, cập nhật Quick Picks sang **Top 2 Đề / Top 2 Ba càng / Top 3 Lô**.
+
 ## [0.7.1] - 2026-12-08
 
 ### Added & Improved

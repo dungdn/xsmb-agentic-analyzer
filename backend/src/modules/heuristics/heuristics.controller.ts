@@ -31,4 +31,29 @@ export class HeuristicsController {
   runBacktest(@Body() body: unknown) {
     return this.heuristicsService.runBacktest(body);
   }
+
+  @Get('journal')
+  @ApiOperation({
+    summary: 'Danh sách Sổ theo dõi Forward-Testing (Top 2 Đề, Top 2 Ba càng, Top 3 Lô) & thống kê trúng lũy kế',
+  })
+  @ApiQuery({ name: 'limit', required: false, example: 30 })
+  listJournal(@Query('limit') limit?: string) {
+    return this.heuristicsService.listJournalEntries(limit ? Number(limit) : 30);
+  }
+
+  @Post('journal/snapshot')
+  @ApiOperation({
+    summary: 'Chốt snapshot gợi ý hôm nay (Top 2 Đề, Top 2 Ba càng, Top 3 Lô) vào Forward-Testing Journal',
+  })
+  createSnapshot(@Body() body?: { asOfDate?: string }) {
+    return this.heuristicsService.createJournalSnapshot(body?.asOfDate);
+  }
+
+  @Post('journal/reconcile')
+  @ApiOperation({
+    summary: 'Tự động đối soát & chấm điểm tất cả snapshot đang chờ khi có kỳ quay mới',
+  })
+  reconcileJournal() {
+    return this.heuristicsService.reconcileJournalEntries();
+  }
 }

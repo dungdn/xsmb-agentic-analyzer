@@ -77,4 +77,26 @@ export class AnalyticsController {
       step: step ? Number(step) : 7,
     });
   }
+
+  @Get('heatmap')
+  @ApiOperation({
+    summary: 'Dữ liệu Heatmap 10x10 (00-99) gồm tần suất, Z-score & Lô gan hiện tại (có lọc theo Đài)',
+  })
+  @ApiQuery({ name: 'fromDate', required: true, example: '2024-01-01' })
+  @ApiQuery({ name: 'toDate', required: true, example: '2026-12-04' })
+  @ApiQuery({ name: 'prizeCodes', required: false, example: 'DB,G1,G2,G3,G4,G5,G6,G7' })
+  @ApiQuery({ name: 'stationCode', required: false, example: 'ALL' })
+  getHeatmap(
+    @Query('fromDate') fromDate: string,
+    @Query('toDate') toDate: string,
+    @Query('prizeCodes') prizeCodesRaw?: string,
+    @Query('stationCode') stationCode?: string,
+  ) {
+    return this.analyticsService.getHeatmap10x10({
+      fromDate,
+      toDate,
+      prizeCodes: this.analyticsService.parsePrizeCodesParam(prizeCodesRaw),
+      stationCode,
+    });
+  }
 }

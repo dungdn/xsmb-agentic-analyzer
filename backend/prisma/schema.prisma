@@ -218,3 +218,25 @@ model Report {
 
   @@map("reports")
 }
+
+model ForwardTestEntry {
+  id                String    @id @default(uuid()) @db.Uuid
+  asOfDate          DateTime  @map("as_of_date") @db.Date
+  algorithmVersion  String    @map("algorithm_version") @db.VarChar(60)
+  topDe             Json      @map("top_de") @db.JsonB
+  topDe3Cang        Json      @map("top_de_3_cang") @db.JsonB
+  topLo             Json      @map("top_lo") @db.JsonB
+  status            String    @default("pending") @db.VarChar(20)
+  evaluatedDrawDate DateTime? @map("evaluated_draw_date") @db.Date
+  actualDe          String?   @map("actual_de") @db.Char(2)
+  actualDe3Cang     String?   @map("actual_de_3_cang") @db.Char(3)
+  deHit             Boolean?  @map("de_hit")
+  de3CangHit        Boolean?  @map("de_3_cang_hit")
+  loHitsCount       Int?      @map("lo_hits_count")
+  loHitNumbers      Json?     @map("lo_hit_numbers") @db.JsonB
+  evaluatedAt       DateTime? @map("evaluated_at") @db.Timestamptz
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([asOfDate, status])
+  @@map("forward_test_entries")
+}

@@ -11,6 +11,31 @@ import {
 } from 'recharts';
 import { api } from '../api/client';
 
+const RULE_LABELS: Record<string, string> = {
+  lo_roi_tu_de: 'Lô rơi từ Đề',
+  lo_roi_tu_lo: 'Lô rơi trùng vị trí',
+  lo_qua_tram: 'Lô Quả Trám',
+  lo_kep_g4_g5: 'Lô Kẹp G4/G5',
+  lo_g7_dau_duoi: 'Giải 7 đầu–đuôi',
+  lo_tam_giac: 'Hình Tam Giác',
+  lo_bac_nho_cap: 'Bạc Nhớ cặp',
+  lo_bac_nho_dau_cam: 'Bạc Nhớ đầu câm',
+  lo_markov_dynamic: 'Bạc Nhớ Động Markov',
+  de_cham_thu4: 'Chạm Đề Thứ 4',
+  de_tong_thu2: 'Tổng Đề Thứ 2',
+  de_cham_cn_sum: 'Chạm tổng GĐB CN',
+  de_kep_bang: 'Cầu Đề Kẹp (Kép)',
+  de_markov_dynamic: 'Markov Đề bậc 1',
+  de_3cang_ghep_thu: 'Càng theo Thứ',
+  de_3cang_ghep_tong_de: 'Càng Tổng Đề + Bóng',
+  de_3cang_ghep_gdb_g1: 'Càng GĐB + G1',
+  de_3cang_ghep_g7: 'Càng G7.1 + G7.4',
+};
+
+function formatRuleNames(ruleIds: string[]): string {
+  return ruleIds.map((id) => RULE_LABELS[id] ?? id).join(', ');
+}
+
 export function HeuristicsTab() {
   const [asOfDate, setAsOfDate] = useState('2026-12-04');
   const [suggestions, setSuggestions] = useState<any>(null);
@@ -23,6 +48,51 @@ export function HeuristicsTab() {
   const [backtest, setBacktest] = useState<any>(null);
   const [btLoading, setBtLoading] = useState(false);
   const [btErr, setBtErr] = useState<string | null>(null);
+
+  const [journal, setJournal] = useState<any>(null);
+  const [journalBusy, setJournalBusy] = useState(false);
+  const [journalMsg, setJournalMsg] = useState<string | null>(null);
+
+  function loadJournal() {
+    api
+      .listJournal()
+      .then(setJournal)
+      .catch(() => {});
+  }
+
+  async function handleSaveSnapshot() {
+    setJournalBusy(true);
+    setJournalMsg(null);
+    try {
+      const saved = await api.createJournalSnapshot(asOfDate);
+      setJournalMsg(
+        saved.status === 'evaluated'
+          ? `Đã lưu & tự động đối soát snapshot ngày ${saved.asOfDate} với kỳ ${saved.evaluatedDrawDate}!`
+          : `Đã lưu snapshot ngày ${saved.asOfDate} (Top 2 Đề, Top 2 Ba càng, Top 3 Lô) — đang chờ kỳ quay tiếp theo.`,
+      );
+      loadJournal();
+    } catch (err) {
+      setJournalMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setJournalBusy(false);
+    }
+  }
+
+  async function handleReconcileJournal() {
+    setJournalBusy(true);
+    setJournalMsg(null);
+    try {
+      const res = await api.reconcileJournal();
+      setJournalMsg(
+        `Đã kiểm tra ${res.checkedPending} bản ghi đang chờ → chấm điểm mới ${res.newlyEvaluated} bản ghi.`,
+      );
+      loadJournal();
+    } catch (err) {
+      setJournalMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setJournalBusy(false);
+    }
+  }
 
   async function loadSuggestions(dateArg?: string) {
     setSugLoading(true);
@@ -40,6 +110,7 @@ export function HeuristicsTab() {
 
   useEffect(() => {
     loadSuggestions();
+    loadJournal();
   }, []);
 
   async function handleRunBacktest() {
@@ -86,9 +157,9 @@ export function HeuristicsTab() {
           <>
             {(() => {
               const bestDe = (suggestions.deSuggestions ?? []).slice(0, 2);
-              const bestDe3Cang = (suggestions.de3CangSuggestions ?? []).slice(0, 3);
+              const bestDe3Cang = (suggestions.de3CangSuggestions ?? []).slice(0, 2);
               const nonGanLo = (suggestions.loSuggestions ?? []).filter((x: any) => !x.isLoGanWarning);
-              const bestLo = (nonGanLo.length >= 2 ? nonGanLo : suggestions.loSuggestions ?? []).slice(0, 2);
+              const bestLo = (nonGanLo.length >= 3 ? nonGanLo : suggestions.loSuggestions ?? []).slice(0, 3);
 
               return (
                 <div
@@ -112,9 +183,19 @@ export function HeuristicsTab() {
                     <h3 style={{ margin: 0 }}>
                       Thống kê nhanh — Bộ số tham khảo nổi bật ({suggestions.asOfDate})
                     </h3>
-                    <span className="badge badge-warn">
-                      Weighted Score (1/√|C| × Rolling Lift + Markov) &amp; lọc lô gan • Chỉ tham khảo
-                    </span>
+                    <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                      <span className="badge badge-warn">
+                        Weighted Score (1/√|C| × Rolling Lift + Markov) &amp; lọc lô gan • Chỉ tham khảo
+                      </span>
+                      <button
+                        className="btn"
+                        style={{ padding: '6px 12px', fontSize: '0.82rem' }}
+                        onClick={handleSaveSnapshot}
+                        disabled={journalBusy}
+                      >
+                        {journalBusy ? 'Đang lưu...' : 'Chốt vào Sổ Forward-Test'}
+                      </button>
+                    </div>
                   </div>
 
                   <table className="table">
@@ -128,7 +209,7 @@ export function HeuristicsTab() {
                     <tbody>
                       <tr>
                         <td>
-                          <strong>Số Đề đẹp nhất</strong> (1–2 số)
+                          <strong>Số Đề đẹp nhất</strong> (Top 2)
                         </td>
                         <td>
                           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -163,7 +244,7 @@ export function HeuristicsTab() {
 
                       <tr>
                         <td>
-                          <strong>Đề 3 Càng đẹp nhất</strong> (2–3 số)
+                          <strong>Đề 3 Càng đẹp nhất</strong> (Top 2)
                         </td>
                         <td>
                           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -198,7 +279,7 @@ export function HeuristicsTab() {
 
                       <tr>
                         <td>
-                          <strong>Số Lô đẹp nhất</strong> (2 số)
+                          <strong>Số Lô đẹp nhất</strong> (Top 3)
                         </td>
                         <td>
                           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -245,6 +326,7 @@ export function HeuristicsTab() {
                       <th>Số</th>
                       <th>Đồng thuận</th>
                       <th>Kỳ chưa về</th>
+                      <th>Phương pháp</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -264,10 +346,35 @@ export function HeuristicsTab() {
                             </span>
                           )}
                         </td>
+                        <td style={{ fontSize: '0.78rem', color: '#94a3b8' }}>
+                          {formatRuleNames(item.matchedRules ?? [])}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
+                <div
+                  style={{
+                    marginTop: 12,
+                    padding: '10px 12px',
+                    borderRadius: 8,
+                    background: 'rgba(56, 189, 248, 0.08)',
+                    border: '1px solid rgba(56, 189, 248, 0.25)',
+                    fontSize: '0.8rem',
+                    color: '#cbd5e1',
+                  }}
+                >
+                  <strong style={{ color: '#7dd3fc' }}>Note phương pháp soi cầu Lô liên quan:</strong>
+                  <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
+                    {(suggestions.activeSignals ?? [])
+                      .filter((s: any) => s.category === 'LO')
+                      .map((sig: any) => (
+                        <li key={sig.ruleId} style={{ marginBottom: 4 }}>
+                          <strong>{RULE_LABELS[sig.ruleId] ?? sig.ruleName}:</strong> {sig.evidence}
+                        </li>
+                      ))}
+                  </ul>
+                </div>
               </div>
 
               <div className="card" style={{ background: '#0d1526' }}>
@@ -277,7 +384,7 @@ export function HeuristicsTab() {
                     <tr>
                       <th>Số Đề</th>
                       <th>Đồng thuận</th>
-                      <th>Quy tắc</th>
+                      <th>Phương pháp</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -290,12 +397,34 @@ export function HeuristicsTab() {
                           <span className="badge badge-ok">{item.confluenceCount} cầu</span>
                         </td>
                         <td style={{ fontSize: '0.78rem', color: '#94a3b8' }}>
-                          {item.matchedRules.join(', ')}
+                          {formatRuleNames(item.matchedRules ?? [])}
                         </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
+                <div
+                  style={{
+                    marginTop: 12,
+                    padding: '10px 12px',
+                    borderRadius: 8,
+                    background: 'rgba(16, 185, 129, 0.08)',
+                    border: '1px solid rgba(16, 185, 129, 0.25)',
+                    fontSize: '0.8rem',
+                    color: '#cbd5e1',
+                  }}
+                >
+                  <strong style={{ color: '#6ee7b7' }}>Note phương pháp soi cầu Đề liên quan:</strong>
+                  <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
+                    {(suggestions.activeSignals ?? [])
+                      .filter((s: any) => s.category === 'DE')
+                      .map((sig: any) => (
+                        <li key={sig.ruleId} style={{ marginBottom: 4 }}>
+                          <strong>{RULE_LABELS[sig.ruleId] ?? sig.ruleName}:</strong> {sig.evidence}
+                        </li>
+                      ))}
+                  </ul>
+                </div>
               </div>
 
               <div className="card" style={{ background: '#0d1526' }}>
@@ -361,8 +490,135 @@ export function HeuristicsTab() {
         )}
       </div>
 
+      <div className="card" style={{ marginBottom: 16 }}>
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: 10,
+            marginBottom: 12,
+          }}
+        >
+          <h2 style={{ margin: 0 }}>
+            2. Sổ theo dõi Thực chiến (Forward-Testing Journal — Top 2 Đề / Top 2 Ba càng / Top 3 Lô)
+          </h2>
+          <button
+            className="btn btn-secondary"
+            onClick={handleReconcileJournal}
+            disabled={journalBusy}
+          >
+            Đối soát kỳ mới ngay
+          </button>
+        </div>
+
+        {journalMsg && (
+          <div
+            className="alert"
+            style={{
+              marginTop: 0,
+              marginBottom: 12,
+              background: 'rgba(56, 189, 248, 0.12)',
+              border: '1px solid rgba(56, 189, 248, 0.35)',
+              color: '#7dd3fc',
+            }}
+          >
+            {journalMsg}
+          </div>
+        )}
+
+        {journal && (
+          <>
+            <div className="grid-4" style={{ marginBottom: 12 }}>
+              <div className="card" style={{ background: '#0d1526', padding: 12 }}>
+                <div className="metric-label">Đã đối soát / Đang chờ</div>
+                <div className="metric-value" style={{ fontSize: '1.3rem' }}>
+                  {journal.summary.evaluatedCount} / {journal.summary.pendingCount}
+                </div>
+              </div>
+              <div className="card" style={{ background: '#0d1526', padding: 12 }}>
+                <div className="metric-label">Trúng Đề (Top 2)</div>
+                <div className="metric-value" style={{ fontSize: '1.3rem', color: '#6ee7b7' }}>
+                  {journal.summary.deHits} ({(journal.summary.deHitRate * 100).toFixed(1)}%)
+                </div>
+              </div>
+              <div className="card" style={{ background: '#0d1526', padding: 12 }}>
+                <div className="metric-label">Trúng 3 Càng (Top 2)</div>
+                <div className="metric-value" style={{ fontSize: '1.3rem', color: '#fcd34d' }}>
+                  {journal.summary.de3CangHits} ({(journal.summary.de3CangHitRate * 100).toFixed(1)}%)
+                </div>
+              </div>
+              <div className="card" style={{ background: '#0d1526', padding: 12 }}>
+                <div className="metric-label">Kỳ có ≥1 Lô (Top 3)</div>
+                <div className="metric-value" style={{ fontSize: '1.3rem', color: '#7dd3fc' }}>
+                  {journal.summary.loAnyHitDraws} ({(journal.summary.loAnyHitRate * 100).toFixed(1)}%)
+                </div>
+              </div>
+            </div>
+
+            {journal.entries.length === 0 ? (
+              <p className="subtitle">
+                Chưa có bản ghi nào. Hãy bấm <strong>&quot;Chốt vào Sổ Forward-Test&quot;</strong> ở
+                bảng Thống kê nhanh phía trên để bắt đầu theo dõi thực tế!
+              </p>
+            ) : (
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>Ngày chốt</th>
+                    <th>Top 2 Đề</th>
+                    <th>Top 2 Ba càng</th>
+                    <th>Top 3 Lô</th>
+                    <th>Kỳ đối soát</th>
+                    <th>Kết quả Đề / 3C</th>
+                    <th>Đánh giá</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {journal.entries.map((e: any) => (
+                    <tr key={e.id}>
+                      <td className="mono">{e.asOfDate}</td>
+                      <td className="mono">{(e.topDe ?? []).join(', ')}</td>
+                      <td className="mono">{(e.topDe3Cang ?? []).join(', ')}</td>
+                      <td className="mono">{(e.topLo ?? []).join(', ')}</td>
+                      <td className="mono">{e.evaluatedDrawDate ?? 'Đang chờ...'}</td>
+                      <td className="mono">
+                        {e.actualDe ? `${e.actualDe} / ${e.actualDe3Cang ?? '—'}` : '—'}
+                      </td>
+                      <td>
+                        {e.status === 'pending' ? (
+                          <span className="badge badge-warn">Chờ kết quả</span>
+                        ) : (
+                          <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                            <span className={`badge ${e.deHit ? 'badge-ok' : 'badge-danger'}`}>
+                              Đề: {e.deHit ? 'Trúng' : 'Trượt'}
+                            </span>
+                            <span className={`badge ${e.de3CangHit ? 'badge-ok' : 'badge-danger'}`}>
+                              3C: {e.de3CangHit ? 'Trúng' : 'Trượt'}
+                            </span>
+                            <span
+                              className={`badge ${(e.loHitsCount ?? 0) > 0 ? 'badge-ok' : 'badge-danger'}`}
+                            >
+                              Lô: {e.loHitsCount ?? 0}/3
+                              {(e.loHitNumbers ?? []).length > 0
+                                ? ` (${e.loHitNumbers.join(',')})`
+                                : ''}
+                            </span>
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </>
+        )}
+      </div>
+
       <div className="card">
-        <h2>2. Walk-Forward Historical Backtest (So sánh thực tế vs Ngẫu nhiên lý thuyết)</h2>
+        <h2>3. Walk-Forward Historical Backtest (So sánh thực tế vs Ngẫu nhiên lý thuyết)</h2>
         <div className="form-row">
           <div className="field">
             <label>Từ ngày</label>

@@ -26,6 +26,50 @@ export function AnalyticsTab() {
   const [gapErr, setGapErr] = useState<string | null>(null);
   const [loadingGap, setLoadingGap] = useState(false);
 
+  const [hmStation, setHmStation] = useState('ALL');
+  const [hmPrizes, setHmPrizes] = useState('DB,G1,G2,G3,G4,G5,G6,G7');
+  const [hmMetric, setHmMetric] = useState<'count' | 'zScore' | 'gap'>('gap');
+  const [heatmap, setHeatmap] = useState<any>(null);
+  const [hmErr, setHmErr] = useState<string | null>(null);
+  const [loadingHm, setLoadingHm] = useState(false);
+
+  async function handleLoadHeatmap() {
+    setLoadingHm(true);
+    setHmErr(null);
+    try {
+      const res = await api.getHeatmap({
+        fromDate,
+        toDate,
+        prizeCodes: hmPrizes,
+        stationCode: hmStation,
+      });
+      setHeatmap(res);
+    } catch (err) {
+      setHmErr(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoadingHm(false);
+    }
+  }
+
+  function getCellBg(cell: any): string {
+    if (!heatmap) return '#1e293b';
+    if (hmMetric === 'gap') {
+      const ratio = heatmap.maxGap > 0 ? cell.currentGapDraws / heatmap.maxGap : 0;
+      if (cell.currentGapDraws >= 12) return `rgba(244, 63, 94, ${0.28 + ratio * 0.52})`;
+      return `rgba(56, 189, 248, ${0.08 + ratio * 0.35})`;
+    }
+    if (hmMetric === 'zScore') {
+      const z = cell.zScore;
+      const intensity = Math.min(1, Math.abs(z) / 2.5);
+      return z >= 0
+        ? `rgba(16, 185, 129, ${0.1 + intensity * 0.55})`
+        : `rgba(244, 63, 94, ${0.1 + intensity * 0.55})`;
+    }
+    const span = Math.max(1, heatmap.maxCount - heatmap.minCount);
+    const ratio = (cell.count - heatmap.minCount) / span;
+    return `rgba(56, 189, 248, ${0.08 + ratio * 0.58})`;
+  }
+
   async function handleRunFrequency() {
     setLoadingFreq(true);
     setFreqErr(null);
@@ -180,6 +224,126 @@ export function AnalyticsTab() {
               </tbody>
             </table>
             <div className="alert alert-warn">{gapData.result.gamblersFallacyWarning}</div>
+          </div>
+        )}
+      </div>
+
+      <div className="card" style={{ marginTop: 16 }}>
+        <h2>Bảng nhiệt Heatmap 10×10 (00–99) &amp; Lọc theo Đài mở thưởng</h2>
+        <div className="form-row">
+          <div className="field">
+            <label>Đài mở thưởng</label>
+            <select value={hmStation} onChange={(e) => setHmStation(e.target.value)}>
+              <option value="ALL">Tất cả 6 đài (Cả tuần)</option>
+              <option value="HANOI">Hà Nội (Thứ 2 &amp; Thứ 5)</option>
+              <option value="QUANGNINH">Quảng Ninh (Thứ 3)</option>
+              <option value="BACNINH">Bắc Ninh (Thứ 4)</option>
+              <option value="HAIPHONG">Hải Phòng (Thứ 6)</option>
+              <option value="NAMDINH">Nam Định (Thứ 7)</option>
+              <option value="THAIBINH">Thái Bình (Chủ Nhật)</option>
+            </select>
+          </div>
+          <div className="field">
+            <label>Phạm vi giải</label>
+            <select value={hmPrizes} onChange={(e) => setHmPrizes(e.target.value)}>
+              <option value="DB,G1,G2,G3,G4,G5,G6,G7">Toàn bộ 27 giải (Lô)</option>
+              <option value="DB">Chỉ Giải Đặc Biệt (Đề)</option>
+            </select>
+          </div>
+          <div className="field">
+            <label>Chế độ màu</label>
+            <select
+              value={hmMetric}
+              onChange={(e) => setHmMetric(e.target.value as 'count' | 'zScore' | 'gap')}
+            >
+              <option value="gap">Lô gan (số kỳ chưa về — đỏ nếu ≥12)</option>
+              <option value="count">Tần suất xuất hiện</option>
+              <option value="zScore">Z-score (xanh vượt / đỏ thiếu kỳ vọng)</option>
+            </select>
+          </div>
+          <button className="btn" onClick={handleLoadHeatmap} disabled={loadingHm}>
+            {loadingHm ? 'Đang tải...' : 'Vẽ Heatmap 10×10'}
+          </button>
+        </div>
+
+        {hmErr && <div className="alert alert-error">{hmErr}</div>}
+
+        {heatmap && (
+          <div>
+            <p className="subtitle" style={{ marginBottom: 12 }}>
+              Đài: <strong>{heatmap.stationCode}</strong> • {heatmap.totalDraws} kỳ quay (
+              {heatmap.fromDate} → {heatmap.toDate}) • Kỳ vọng đều mỗi số:{' '}
+              <strong>{heatmap.expectedCountPerCell}</strong> • Gan tối đa:{' '}
+              <strong>{heatmap.maxGap} kỳ</strong>
+            </p>
+            <div style={{ overflowX: 'auto' }}>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: '44px repeat(10, minmax(56px, 1fr))',
+                  gap: 4,
+                  minWidth: 640,
+                }}
+              >
+                <div style={{ fontSize: '0.72rem', color: '#94a3b8', alignSelf: 'center' }}>Đ\Đ</div>
+                {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((tail) => (
+                  <div
+                    key={tail}
+                    style={{
+                      textAlign: 'center',
+                      fontSize: '0.75rem',
+                      color: '#94a3b8',
+                      fontWeight: 600,
+                      paddingBottom: 4,
+                    }}
+                  >
+                    Đuôi {tail}
+                  </div>
+                ))}
+                {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((head) => (
+                  <div key={head} style={{ display: 'contents' }}>
+                    <div
+                      style={{
+                        fontSize: '0.75rem',
+                        color: '#94a3b8',
+                        fontWeight: 600,
+                        display: 'flex',
+                        alignItems: 'center',
+                      }}
+                    >
+                      Đầu {head}
+                    </div>
+                    {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((tail) => {
+                      const num = `${head}${tail}`;
+                      const cell = heatmap.cells[head * 10 + tail];
+                      const displayVal =
+                        hmMetric === 'gap'
+                          ? `${cell.currentGapDraws}k`
+                          : hmMetric === 'zScore'
+                            ? `${cell.zScore >= 0 ? '+' : ''}${cell.zScore.toFixed(1)}`
+                            : `${cell.count}`;
+                      return (
+                        <div
+                          key={num}
+                          className="mono"
+                          title={`Số ${num} | Xuất hiện: ${cell.count} (kỳ vọng ${cell.expectedCount}) | Z=${cell.zScore} | Chưa về: ${cell.currentGapDraws} kỳ`}
+                          style={{
+                            background: getCellBg(cell),
+                            border: '1px solid rgba(148, 163, 184, 0.18)',
+                            borderRadius: 6,
+                            padding: '6px 4px',
+                            textAlign: 'center',
+                          }}
+                        >
+                          <div style={{ fontWeight: 700, fontSize: '0.88rem' }}>{num}</div>
+                          <div style={{ fontSize: '0.7rem', color: '#cbd5e1' }}>{displayVal}</div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
         )}
       </div>

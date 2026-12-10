@@ -20,11 +20,12 @@ Bộ tài liệu dự án cho hệ thống nghiên cứu dữ liệu kết quả
 | [DECISIONS.md](DECISIONS.md) | Decision Register / ADR |
 | [CHANGELOG.md](CHANGELOG.md) | Lịch sử thay đổi |
 | [GLOSSARY.md](GLOSSARY.md) | Thuật ngữ thống kê và hệ thống |
+| [improvement/DIEN_TOAN_123_THAN_TAI_PLAN.md](improvement/DIEN_TOAN_123_THAN_TAI_PLAN.md) | Kế hoạch mở rộng Xổ số Điện toán 1-2-3 & Thần Tài 4 |
 
 ## Trạng thái hiện tại
 
 - Project status: **Phase 4 — Research Dashboard Built (Backend MVP + Frontend Dashboard Ready)**
-- Baseline version: **0.7.1**
+- Baseline version: **0.8.0**
 - Repository: `xsmb-agentic-analyzer`
 - Backend: **Node.js + NestJS + TypeScript**
 - Schema & Tool Validation: **Zod**
