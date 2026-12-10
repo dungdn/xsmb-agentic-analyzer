@@ -4,6 +4,16 @@ Các thay đổi đáng chú ý của dự án được ghi tại đây.
 
 Định dạng dựa trên Keep a Changelog; version theo Semantic Versioning khi dự án có release.
 
+## [0.9.1] - 2026-12-10
+
+### Added
+- Bổ sung **4 quy tắc soi cầu khi Giải Đặc Biệt về Kép** (nâng tổng số quy tắc Backtest trong `HeuristicsModule` lên **22 quy tắc**):
+  - `lo_gdb_kep_ghep` (Ghép Lô GĐB về kép đuôi `ABCXX` → `AB-BA, AX-XA, BX-XB`; đầu/giữa `XXCDE` → `DE-ED, d0d4`).
+  - `lo_gdb_kep_roi_bong` (Lô rơi Kép Đuôi & Bóng Âm/Dương chuẩn).
+  - `de_gdb_kep_cham_ke` (Chạm Đề từ số kề trước kép đuôi — 19 số).
+  - `de_gdb_kep_cham_bong` (Chạm Đề Kép & Bóng Dương — 36 số).
+- Cập nhật nhãn hiển thị tiếng Việt trên `HeuristicsTab.tsx` và unit tests (10/10 suites, 45/45 tests passed).
+
 ## [0.9.0] - 2026-12-10
 
 ### Added (Xổ số Điện toán 1-2-3 — DT-001 → DT-004)
