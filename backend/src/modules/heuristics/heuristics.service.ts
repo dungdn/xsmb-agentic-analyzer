@@ -199,4 +199,175 @@ export class HeuristicsService {
       metrics,
     };
   }
+
+  /**
+   * Lưu snapshot gợi ý tham khảo (Top 2 Đề, Top 2 Đề 3 càng, Top 3 Lô lọc lô gan)
+   * vào Forward-Testing Journal để đối soát Out-of-Sample khi kỳ quay tiếp theo về.
+   */
+  async createJournalSnapshot(asOfDate?: string) {
+    this.assertEnabled();
+    const suggestions = await this.getSuggestions(asOfDate);
+
+    const topDe = suggestions.deSuggestions.slice(0, 2).map((x) => x.number);
+    const topDe3Cang = suggestions.de3CangSuggestions.slice(0, 2).map((x) => x.number);
+    const nonGanLo = suggestions.loSuggestions.filter((x) => !x.isLoGanWarning);
+    const topLo = (nonGanLo.length >= 3 ? nonGanLo : suggestions.loSuggestions)
+      .slice(0, 3)
+      .map((x) => x.number);
+
+    const created = await this.prisma.forwardTestEntry.create({
+      data: {
+        asOfDate: toUtcDate(suggestions.asOfDate),
+        algorithmVersion: suggestions.algorithmVersion,
+        topDe: topDe as unknown as Prisma.InputJsonValue,
+        topDe3Cang: topDe3Cang as unknown as Prisma.InputJsonValue,
+        topLo: topLo as unknown as Prisma.InputJsonValue,
+        status: 'pending',
+      },
+    });
+
+    // Nếu kỳ quay tiếp theo sau asOfDate đã có sẵn trong DB thì chấm điểm ngay
+    await this.reconcileJournalEntries();
+
+    const refreshed = await this.prisma.forwardTestEntry.findUniqueOrThrow({
+      where: { id: created.id },
+    });
+
+    return this.formatJournalEntry(refreshed);
+  }
+
+  /**
+   * Tự động đối soát tất cả các snapshot đang ở trạng thái "pending"
+   * khi đã có kỳ quay thực tế kế tiếp (drawDate > asOfDate) trong PostgreSQL.
+   */
+  async reconcileJournalEntries() {
+    this.assertEnabled();
+    const pending = await this.prisma.forwardTestEntry.findMany({
+      where: { status: 'pending' },
+      orderBy: { asOfDate: 'asc' },
+    });
+
+    let evaluatedCount = 0;
+
+    for (const entry of pending) {
+      const nextDraw = await this.prisma.draw.findFirst({
+        where: {
+          drawDate: { gt: entry.asOfDate },
+          status: { in: ['verified', 'corrected'] },
+        },
+        orderBy: { drawDate: 'asc' },
+        include: {
+          results: {
+            select: { prizeCode: true, last2Digits: true, last3Digits: true },
+          },
+        },
+      });
+
+      if (!nextDraw) continue;
+
+      const dbRes = nextDraw.results.find((r) => r.prizeCode === 'DB');
+      const actualDe = dbRes?.last2Digits ?? null;
+      const actualDe3Cang = dbRes?.last3Digits ?? null;
+      const loSet = new Set(nextDraw.results.map((r) => r.last2Digits));
+
+      const topDe = Array.isArray(entry.topDe) ? (entry.topDe as string[]) : [];
+      const topDe3Cang = Array.isArray(entry.topDe3Cang) ? (entry.topDe3Cang as string[]) : [];
+      const topLo = Array.isArray(entry.topLo) ? (entry.topLo as string[]) : [];
+
+      const deHit = actualDe ? topDe.includes(actualDe) : false;
+      const de3CangHit = actualDe3Cang ? topDe3Cang.includes(actualDe3Cang) : false;
+      const loHitNumbers = topLo.filter((n) => loSet.has(n));
+
+      await this.prisma.forwardTestEntry.update({
+        where: { id: entry.id },
+        data: {
+          status: 'evaluated',
+          evaluatedDrawDate: nextDraw.drawDate,
+          actualDe,
+          actualDe3Cang,
+          deHit,
+          de3CangHit,
+          loHitsCount: loHitNumbers.length,
+          loHitNumbers: loHitNumbers as unknown as Prisma.InputJsonValue,
+          evaluatedAt: new Date(),
+        },
+      });
+      evaluatedCount++;
+    }
+
+    return {
+      checkedPending: pending.length,
+      newlyEvaluated: evaluatedCount,
+    };
+  }
+
+  async listJournalEntries(limit = 30) {
+    this.assertEnabled();
+    const safeLimit = Math.min(Math.max(1, Number(limit) || 30), 100);
+    const rows = await this.prisma.forwardTestEntry.findMany({
+      orderBy: [{ asOfDate: 'desc' }, { createdAt: 'desc' }],
+      take: safeLimit,
+    });
+
+    const evaluated = rows.filter((r) => r.status === 'evaluated');
+    const evalCount = evaluated.length;
+    const deHits = evaluated.filter((r) => r.deHit === true).length;
+    const de3CangHits = evaluated.filter((r) => r.de3CangHit === true).length;
+    const loAnyHitDraws = evaluated.filter((r) => (r.loHitsCount ?? 0) > 0).length;
+    const totalLoHits = evaluated.reduce((acc, r) => acc + (r.loHitsCount ?? 0), 0);
+
+    return {
+      summary: {
+        totalEntries: rows.length,
+        evaluatedCount: evalCount,
+        pendingCount: rows.length - evalCount,
+        deHits,
+        deHitRate: evalCount > 0 ? deHits / evalCount : 0,
+        de3CangHits,
+        de3CangHitRate: evalCount > 0 ? de3CangHits / evalCount : 0,
+        loAnyHitDraws,
+        loAnyHitRate: evalCount > 0 ? loAnyHitDraws / evalCount : 0,
+        avgLoHitsPerDraw: evalCount > 0 ? totalLoHits / evalCount : 0,
+      },
+      entries: rows.map((r) => this.formatJournalEntry(r)),
+    };
+  }
+
+  private formatJournalEntry(row: {
+    id: string;
+    asOfDate: Date;
+    algorithmVersion: string;
+    topDe: Prisma.JsonValue;
+    topDe3Cang: Prisma.JsonValue;
+    topLo: Prisma.JsonValue;
+    status: string;
+    evaluatedDrawDate: Date | null;
+    actualDe: string | null;
+    actualDe3Cang: string | null;
+    deHit: boolean | null;
+    de3CangHit: boolean | null;
+    loHitsCount: number | null;
+    loHitNumbers: Prisma.JsonValue | null;
+    evaluatedAt: Date | null;
+    createdAt: Date;
+  }) {
+    return {
+      id: row.id,
+      asOfDate: formatUtcDate(row.asOfDate),
+      algorithmVersion: row.algorithmVersion,
+      topDe: row.topDe as string[],
+      topDe3Cang: row.topDe3Cang as string[],
+      topLo: row.topLo as string[],
+      status: row.status,
+      evaluatedDrawDate: row.evaluatedDrawDate ? formatUtcDate(row.evaluatedDrawDate) : null,
+      actualDe: row.actualDe,
+      actualDe3Cang: row.actualDe3Cang,
+      deHit: row.deHit,
+      de3CangHit: row.de3CangHit,
+      loHitsCount: row.loHitsCount,
+      loHitNumbers: (row.loHitNumbers as string[] | null) ?? [],
+      evaluatedAt: row.evaluatedAt ? row.evaluatedAt.toISOString() : null,
+      createdAt: row.createdAt.toISOString(),
+    };
+  }
 }

@@ -218,3 +218,44 @@ model Report {
 
   @@map("reports")
 }
+
+model ForwardTestEntry {
+  id                String    @id @default(uuid()) @db.Uuid
+  asOfDate          DateTime  @map("as_of_date") @db.Date
+  algorithmVersion  String    @map("algorithm_version") @db.VarChar(60)
+  topDe             Json      @map("top_de") @db.JsonB
+  topDe3Cang        Json      @map("top_de_3_cang") @db.JsonB
+  topLo             Json      @map("top_lo") @db.JsonB
+  status            String    @default("pending") @db.VarChar(20)
+  evaluatedDrawDate DateTime? @map("evaluated_draw_date") @db.Date
+  actualDe          String?   @map("actual_de") @db.Char(2)
+  actualDe3Cang     String?   @map("actual_de_3_cang") @db.Char(3)
+  deHit             Boolean?  @map("de_hit")
+  de3CangHit        Boolean?  @map("de_3_cang_hit")
+  loHitsCount       Int?      @map("lo_hits_count")
+  loHitNumbers      Json?     @map("lo_hit_numbers") @db.JsonB
+  evaluatedAt       DateTime? @map("evaluated_at") @db.Timestamptz
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([asOfDate, status])
+  @@map("forward_test_entries")
+}
+
+model ComputerizedDraw {
+  id          String   @id @default(uuid()) @db.Uuid
+  gameType    String   @map("game_type") @db.VarChar(30) // DIEN_TOAN_123 | THAN_TAI_4
+  drawDate    DateTime @map("draw_date") @db.Date
+  part1       String   @map("part_1") @db.VarChar(4)
+  part2       String?  @map("part_2") @db.Char(2)
+  part3       String?  @map("part_3") @db.Char(3)
+  fullCode    String   @map("full_code") @db.VarChar(16)
+  status      String   @default("verified") @db.VarChar(20)
+  sourceId    String?  @map("source_id") @db.Uuid
+  rawPayload  Json     @map("raw_payload") @db.JsonB
+  payloadHash String   @map("payload_hash") @db.VarChar(128)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@unique([gameType, drawDate])
+  @@index([gameType, drawDate])
+  @@map("computerized_draws")
+}

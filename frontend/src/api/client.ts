@@ -178,4 +178,39 @@ export const api = {
     request<any>(`/heuristics/suggestions${asOfDate ? `?asOfDate=${asOfDate}` : ''}`),
   runHeuristicBacktest: (body: { fromDate: string; toDate: string; frameDays?: number }) =>
     request<any>('/heuristics/backtest', { method: 'POST', body: JSON.stringify(body) }),
+  syncRss: (forceBeforeCutoff = false) =>
+    request<any>('/ingestion/sync-rss', {
+      method: 'POST',
+      body: JSON.stringify({ forceBeforeCutoff }),
+    }),
+  getHeatmap: (params: {
+    fromDate: string;
+    toDate: string;
+    prizeCodes: string;
+    stationCode: string;
+  }) =>
+    request<any>(
+      `/analytics/heatmap?fromDate=${params.fromDate}&toDate=${params.toDate}&prizeCodes=${params.prizeCodes}&stationCode=${params.stationCode}`,
+    ),
+  listJournal: () => request<any>('/heuristics/journal?limit=30'),
+  createJournalSnapshot: (asOfDate?: string) =>
+    request<any>('/heuristics/journal/snapshot', {
+      method: 'POST',
+      body: JSON.stringify({ asOfDate }),
+    }),
+  reconcileJournal: () => request<any>('/heuristics/journal/reconcile', { method: 'POST' }),
+  getDt123Summary: () => request<any>('/computerized/dt123/summary'),
+  syncDt123: (days: 30 | 90 | 200 = 200) =>
+    request<any>('/computerized/dt123/sync', {
+      method: 'POST',
+      body: JSON.stringify({ days }),
+    }),
+  getDt123Analytics: () => request<any>('/computerized/dt123/analytics'),
+  getDt123Suggestions: () => request<any>('/computerized/dt123/suggestions'),
+  runDt123Backtest: () => request<any>('/computerized/dt123/backtest', { method: 'POST' }),
+  backfillDt123: (body: { fromDate: string; toDate: string; delayMs?: number }) =>
+    request<any>('/computerized/dt123/backfill', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
 };

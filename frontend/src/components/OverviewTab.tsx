@@ -14,7 +14,11 @@ export function OverviewTab() {
   const [draw, setDraw] = useState<DrawDetail | null>(null);
   const [drawErr, setDrawErr] = useState<string | null>(null);
 
-  useEffect(() => {
+  const [syncing, setSyncing] = useState(false);
+  const [syncMsg, setSyncMsg] = useState<string | null>(null);
+  const [syncErr, setSyncErr] = useState<string | null>(null);
+
+  function loadSummary() {
     api
       .getDatasetSummary()
       .then((data) => {
@@ -25,7 +29,37 @@ export function OverviewTab() {
         }
       })
       .catch((err: Error) => setSummaryErr(err.message));
+  }
+
+  useEffect(() => {
+    loadSummary();
   }, []);
+
+  async function handleSyncRss() {
+    setSyncing(true);
+    setSyncMsg(null);
+    setSyncErr(null);
+    try {
+      const res = await api.syncRss(false);
+      let reconcileText = '';
+      try {
+        const rec = await api.reconcileJournal();
+        if (rec.newlyEvaluated > 0) {
+          reconcileText = ` • Đã tự động chấm điểm ${rec.newlyEvaluated} bản ghi Forward-Test.`;
+        }
+      } catch {
+        // Bỏ qua nếu local heuristics đang tắt
+      }
+      setSyncMsg(
+        `Đồng bộ RSS thành công: quét ${res.recordsSeen} kỳ, thêm mới ${res.recordsCreated} kỳ (bỏ qua ${res.recordsSkippedExisting} kỳ đã có).${reconcileText}`,
+      );
+      loadSummary();
+    } catch (err) {
+      setSyncErr(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSyncing(false);
+    }
+  }
 
   async function handleAuditCoverage() {
     setCovErr(null);
@@ -73,6 +107,48 @@ export function OverviewTab() {
           <div className="metric-value mono">{summary?.latestDrawDate ?? '—'}</div>
         </div>
       </div>
+
+      <div
+        className="card"
+        style={{
+          marginBottom: 18,
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: 12,
+        }}
+      >
+        <div>
+          <h3 style={{ margin: '0 0 4px' }}>Đồng bộ dữ liệu XSMB mới nhất (Post-draw RSS)</h3>
+          <p className="subtitle" style={{ margin: 0 }}>
+            Kéo kỳ quay mới từ RSS feed (tuân thủ mốc chốt sau 19:00 UTC+7) và tự động đối soát Sổ
+            Forward-Testing.
+          </p>
+        </div>
+        <button className="btn" onClick={handleSyncRss} disabled={syncing}>
+          {syncing ? 'Đang đồng bộ RSS...' : 'Đồng bộ RSS ngay'}
+        </button>
+      </div>
+      {syncMsg && (
+        <div
+          className="alert"
+          style={{
+            marginTop: -8,
+            marginBottom: 16,
+            background: 'rgba(16, 185, 129, 0.12)',
+            border: '1px solid rgba(16, 185, 129, 0.35)',
+            color: '#6ee7b7',
+          }}
+        >
+          {syncMsg}
+        </div>
+      )}
+      {syncErr && (
+        <div className="alert alert-error" style={{ marginTop: -8, marginBottom: 16 }}>
+          {syncErr}
+        </div>
+      )}
 
       <div className="grid-2">
         <div className="card">

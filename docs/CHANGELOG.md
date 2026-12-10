@@ -4,6 +4,34 @@ Các thay đổi đáng chú ý của dự án được ghi tại đây.
 
 Định dạng dựa trên Keep a Changelog; version theo Semantic Versioning khi dự án có release.
 
+## [0.9.1] - 2026-12-10
+
+### Added
+- Bổ sung **4 quy tắc soi cầu khi Giải Đặc Biệt về Kép** (nâng tổng số quy tắc Backtest trong `HeuristicsModule` lên **22 quy tắc**):
+  - `lo_gdb_kep_ghep` (Ghép Lô GĐB về kép đuôi `ABCXX` → `AB-BA, AX-XA, BX-XB`; đầu/giữa `XXCDE` → `DE-ED, d0d4`).
+  - `lo_gdb_kep_roi_bong` (Lô rơi Kép Đuôi & Bóng Âm/Dương chuẩn).
+  - `de_gdb_kep_cham_ke` (Chạm Đề từ số kề trước kép đuôi — 19 số).
+  - `de_gdb_kep_cham_bong` (Chạm Đề Kép & Bóng Dương — 36 số).
+- Cập nhật nhãn hiển thị tiếng Việt trên `HeuristicsTab.tsx` và unit tests (10/10 suites, 45/45 tests passed).
+
+## [0.9.0] - 2026-12-10
+
+### Added (Xổ số Điện toán 1-2-3 — DT-001 → DT-004)
+- Bổ sung bảng `computerized_draws` (hỗ trợ `DIEN_TOAN_123` và sẵn sàng mở rộng `THAN_TAI_4`) kèm migration `20261210015449_add_computerized_draws`.
+- Xây dựng `ComputerizedLotteryModule` (`GET /computerized/dt123/summary`, `POST /sync`, `GET /analytics`, `GET /suggestions`, `POST /backtest`):
+  - **HTML Sync & Backfill Parser (`xskt-dt123.parser.ts`):** Đồng bộ 30/90/200 kỳ gần nhất, hỗ trợ **Backfill tự động theo khoảng ngày** (`POST /backfill` + CLI `backfill-dt123.ts`) và **Nhập thủ công** (`POST /manual`), bảo toàn 100% leading zero (`0`, `08`, `013`).
+  - **Factorized Positional Analytics & Markov Scorer:** Phân rã độc lập từng vị trí chữ số (`Bộ 1`, `Bộ 2 chục/đơn vị`, `Bộ 3 trăm/chục/đơn vị`), phân phối tổng Bộ 3 (`0–27`), kiểm định độc lập chéo (`Cross-Part Independence`) và sinh Top 3 bộ vé 1-2-3 tham khảo.
+  - **Walk-Forward Backtest & EV Simulator:** Chấm điểm đúng 7 hạng giải thưởng (`40.000×` → `1×`) so sánh trực tiếp với kỳ vọng hoàn trả lý thuyết `46.65%`.
+- Thêm tab **"Điện toán 1-2-3"** (`DienToan123Tab.tsx`) trên `frontend/` và unit tests (10/10 suites, 44/44 tests passed).
+
+## [0.8.0] - 2026-12-09
+
+### Added
+- **Forward-Testing Journal (`forward_test_entries`):** Thêm bảng mới trong PostgreSQL (`migration 20261209123607_add_forward_test_journal`) cùng bộ API `GET /api/v1/heuristics/journal`, `POST /journal/snapshot`, `POST /journal/reconcile` theo chuẩn **Top 2 Đề, Top 2 Đề 3 càng, Top 3 Lô** (tự động chấm điểm khi có kỳ quay mới).
+- **1-Click RSS Sync trên UI:** Thêm nút **"Đồng bộ RSS ngay"** trên `OverviewTab` tự động kéo kỳ quay mới nhất (sau 19:00 UTC+7) và tự động đối soát các bản ghi Forward-Test đang chờ.
+- **Heatmap 10×10 (`00–99`) & Lọc theo Đài mở thưởng:** Thêm API `GET /api/v1/analytics/heatmap` và bảng nhiệt 10×10 trực quan trên `AnalyticsTab` hỗ trợ 3 chế độ màu (**Lô gan**, **Tần suất**, **Z-score**) và lọc riêng từng đài (`HANOI`, `QUANGNINH`, `BACNINH`, `HAIPHONG`, `NAMDINH`, `THAIBINH`).
+- **UI HeuristicsTab:** Bổ sung cột & khung Note phương pháp soi cầu liên quan trong cả 2 bảng Lô & Đề, cập nhật Quick Picks sang **Top 2 Đề / Top 2 Ba càng / Top 3 Lô**.
+
 ## [0.7.1] - 2026-12-08
 
 ### Added & Improved

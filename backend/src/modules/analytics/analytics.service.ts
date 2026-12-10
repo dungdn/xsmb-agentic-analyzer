@@ -225,6 +225,96 @@ export class AnalyticsService {
     };
   }
 
+  /**
+   * Dữ liệu Heatmap 10x10 (00-99) kèm hỗ trợ lọc theo Đài mở thưởng (stationCode):
+   * Trả về đủ 100 ô với count, zScore và currentGapDraws (số kỳ Lô gan hiện tại).
+   */
+  async getHeatmap10x10(params: {
+    fromDate: string;
+    toDate: string;
+    prizeCodes?: PrizeCode[];
+    stationCode?: string;
+  }) {
+    this.validateDateRange(params.fromDate, params.toDate);
+    const prizeCodes: PrizeCode[] =
+      params.prizeCodes && params.prizeCodes.length > 0 ? params.prizeCodes : [...PRIZE_CODES];
+    const stationCode =
+      params.stationCode && params.stationCode !== 'ALL' ? params.stationCode.toUpperCase() : null;
+
+    const draws = await this.prisma.draw.findMany({
+      where: {
+        drawDate: { gte: toUtcDate(params.fromDate), lte: toUtcDate(params.toDate) },
+        status: { in: ['verified', 'corrected'] },
+        ...(stationCode ? { stationCode } : {}),
+      },
+      orderBy: { drawDate: 'asc' },
+      select: {
+        drawDate: true,
+        results: {
+          where: { prizeCode: { in: prizeCodes } },
+          select: { last2Digits: true },
+        },
+      },
+    });
+
+    const totalDraws = draws.length;
+    const countMap = new Map<string, number>(LABELS_00_TO_99.map((l) => [l, 0]));
+    const lastSeenIndex = new Map<string, number>();
+    let totalObservations = 0;
+
+    draws.forEach((draw, idx) => {
+      for (const r of draw.results) {
+        if (countMap.has(r.last2Digits)) {
+          countMap.set(r.last2Digits, (countMap.get(r.last2Digits) ?? 0) + 1);
+          lastSeenIndex.set(r.last2Digits, idx);
+          totalObservations++;
+        }
+      }
+    });
+
+    const expectedCount = totalObservations / 100;
+    const stdExpected = Math.sqrt(totalObservations * 0.01 * 0.99);
+
+    let minCount = Infinity;
+    let maxCount = 0;
+    let maxGap = 0;
+
+    const cells = LABELS_00_TO_99.map((label) => {
+      const count = countMap.get(label) ?? 0;
+      const lastIdx = lastSeenIndex.get(label);
+      const currentGapDraws = lastIdx !== undefined ? totalDraws - 1 - lastIdx : totalDraws;
+      const zScore = stdExpected > 0 ? (count - expectedCount) / stdExpected : 0;
+
+      if (count < minCount) minCount = count;
+      if (count > maxCount) maxCount = count;
+      if (currentGapDraws > maxGap) maxGap = currentGapDraws;
+
+      return {
+        number: label,
+        head: Number(label[0]),
+        tail: Number(label[1]),
+        count,
+        expectedCount: Number(expectedCount.toFixed(2)),
+        zScore: Number(zScore.toFixed(3)),
+        currentGapDraws,
+      };
+    });
+
+    return {
+      fromDate: params.fromDate,
+      toDate: params.toDate,
+      prizeCodes,
+      stationCode: stationCode ?? 'ALL',
+      totalDraws,
+      totalObservations,
+      expectedCountPerCell: Number(expectedCount.toFixed(2)),
+      minCount: Number.isFinite(minCount) ? minCount : 0,
+      maxCount,
+      maxGap,
+      cells,
+    };
+  }
+
   parsePrizeCodesParam(prizeCodesRaw?: string): PrizeCode[] | undefined {
     if (!prizeCodesRaw) return undefined;
     const parts = prizeCodesRaw

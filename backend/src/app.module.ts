@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { PrismaModule } from './infrastructure/prisma/prisma.module';
 import { AnalyticsModule } from './modules/analytics/analytics.module';
+import { ComputerizedLotteryModule } from './modules/computerized-lottery/computerized-lottery.module';
 import { DataQualityModule } from './modules/data-quality/data-quality.module';
 import { HealthModule } from './modules/health/health.module';
 import { HeuristicsModule } from './modules/heuristics/heuristics.module';
@@ -28,6 +29,7 @@ import { ToolRegistryModule } from './modules/tool-registry/tool-registry.module
     AnalyticsModule,
     StatisticalTestsModule,
     HeuristicsModule,
+    ComputerizedLotteryModule,
     ToolRegistryModule,
     ResearchAgentModule,
     ReportsModule,
