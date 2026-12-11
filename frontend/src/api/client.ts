@@ -206,10 +206,26 @@ export const api = {
       body: JSON.stringify({ days }),
     }),
   getDt123Analytics: () => request<any>('/computerized/dt123/analytics'),
-  getDt123Suggestions: () => request<any>('/computerized/dt123/suggestions'),
+  getDt123Suggestions: (asOfDate?: string) =>
+    request<any>(`/computerized/dt123/suggestions${asOfDate ? `?asOfDate=${asOfDate}` : ''}`),
   runDt123Backtest: () => request<any>('/computerized/dt123/backtest', { method: 'POST' }),
   backfillDt123: (body: { fromDate: string; toDate: string; delayMs?: number }) =>
     request<any>('/computerized/dt123/backfill', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  getTt4Summary: () => request<any>('/computerized/tt4/summary'),
+  syncTt4: (days: 30 | 90 | 200 = 200) =>
+    request<any>('/computerized/tt4/sync', {
+      method: 'POST',
+      body: JSON.stringify({ days }),
+    }),
+  getTt4Analytics: () => request<any>('/computerized/tt4/analytics'),
+  getTt4Suggestions: (asOfDate?: string) =>
+    request<any>(`/computerized/tt4/suggestions${asOfDate ? `?asOfDate=${asOfDate}` : ''}`),
+  runTt4Backtest: () => request<any>('/computerized/tt4/backtest', { method: 'POST' }),
+  backfillTt4: (body: { fromDate: string; toDate: string; delayMs?: number }) =>
+    request<any>('/computerized/tt4/backfill', {
       method: 'POST',
       body: JSON.stringify(body),
     }),

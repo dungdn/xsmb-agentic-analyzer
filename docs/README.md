@@ -25,7 +25,7 @@ Bộ tài liệu dự án cho hệ thống nghiên cứu dữ liệu kết quả
 ## Trạng thái hiện tại
 
 - Project status: **Phase 4 — Research Dashboard Built (Backend MVP + Frontend Dashboard Ready)**
-- Baseline version: **0.9.1**
+- Baseline version: **0.10.2**
 - Repository: `xsmb-agentic-analyzer`
 - Backend: **Node.js + NestJS + TypeScript**
 - Schema & Tool Validation: **Zod**

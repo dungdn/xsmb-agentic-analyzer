@@ -1,6 +1,7 @@
 import {
   buildAggregatedSuggestions,
   rankCandidatesFromSignals,
+  rankDe3CangCandidates,
   theoreticalFrameHitProbability,
 } from './backtest.engine';
 import { evaluateDe3CangRules } from './rules/de-3cang-rules';
@@ -154,5 +155,65 @@ describe('Heuristics Rules & Backtest Math (HEU-002..HEU-003)', () => {
       '93',
     ]);
     expect(loHeadSignals.find((s) => s.ruleId === 'lo_gdb_kep_roi_bong')).toBeUndefined();
+  });
+
+  it('penalizes deep Lo Gan, breaks ties via momentum, and diversifies De 3-Cang with MMR', () => {
+    // 1. Phạt mềm Lô Gan sâu & tie-breaker bằng tần suất gần đây
+    const loRanked = rankCandidatesFromSignals(
+      [
+        {
+          ruleId: 'lo_test',
+          ruleName: 'Test',
+          category: 'LO',
+          triggered: true,
+          frameDays: 2,
+          candidates: ['05', '50', '88'],
+          evidence: '',
+        },
+      ],
+      3,
+      {
+        currentGapByNumber: new Map([
+          ['05', 16], // Lô gan sâu (>= 15) -> phạt 0.75x
+          ['50', 3],  // Nhịp cân bằng
+          ['88', 2],  // Nhịp cân bằng + momentum cao hơn
+        ]),
+        recentFreqByNumber: new Map([
+          ['05', 1],
+          ['50', 3],
+          ['88', 8],
+        ]),
+        applyLoGanPenalty: true,
+        diversifyReversePairs: true,
+      },
+    );
+    expect(loRanked[0].number).toBe('88');
+    expect(loRanked[2].number).toBe('05');
+    expect(loRanked[2].isLoGanWarning).toBe(true);
+
+    // 2. Đề 3 càng kết hợp điểm Đề 2 số nền & MMR diversity (không tụm cùng 1 càng / cùng 1 đuôi)
+    const rankedDe = [
+      { number: '89', confluenceCount: 3, weightedScore: 1.5, matchedRules: ['a', 'b', 'c'], currentGapDraws: null },
+      { number: '12', confluenceCount: 2, weightedScore: 0.9, matchedRules: ['a', 'b'], currentGapDraws: null },
+      { number: '01', confluenceCount: 1, weightedScore: 0.3, matchedRules: ['a'], currentGapDraws: null },
+    ];
+    const de3Signals = [
+      {
+        ruleId: 'cang_1',
+        ruleName: 'Cang 1',
+        category: 'DE_3_CANG' as const,
+        triggered: true,
+        frameDays: 1,
+        cangDigits: ['4', '7'],
+        candidates: ['489', '412', '401', '789', '712', '701'],
+        evidence: '',
+      },
+    ];
+    const ranked3Cang = rankDe3CangCandidates(de3Signals, rankedDe, 4);
+    // Số #1 phải gắn với Đề mạnh nhất ('89'), không bị số nhỏ '401' vượt mặt
+    expect(ranked3Cang[0].number.slice(-2)).toBe('89');
+    // Top 2 phải khác cả càng hàng trăm lẫn đuôi Đề 2 số nhờ MMR
+    expect(ranked3Cang[0].number[0]).not.toBe(ranked3Cang[1].number[0]);
+    expect(ranked3Cang[0].number.slice(-2)).not.toBe(ranked3Cang[1].number.slice(-2));
   });
 });

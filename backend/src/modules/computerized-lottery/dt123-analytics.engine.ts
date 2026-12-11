@@ -1,7 +1,7 @@
 import { chiSquareSurvival, twoSidedNormalPValue } from '../statistical-tests/math/special-functions';
 import { runChiSquareUniformityTest } from '../statistical-tests/math/statistical-tests.engine';
 
-export const DT123_ENGINE_VERSION = 'dt123-factorized-v1.0.0';
+export const DT123_ENGINE_VERSION = 'dt123-ensemble-mmr-v1.1.0';
 
 export interface Dt123DrawItem {
   drawDate: string;
@@ -99,18 +99,31 @@ export function analyzeSingleDigitPosition(
   }
 
   const chi2 = runChiSquareUniformityTest(DIGITS_0_9.map((d) => counts.get(d) ?? 0));
-  const avgCount = n / 10;
+
+  // Tần suất ngắn hạn (Rolling 30 kỳ gần nhất — Momentum)
+  const recent30 = sequence.slice(-30);
+  const recentCounts = new Map<string, number>(DIGITS_0_9.map((d) => [d, 0]));
+  for (const d of recent30) {
+    if (recentCounts.has(d)) recentCounts.set(d, (recentCounts.get(d) ?? 0) + 1);
+  }
+  const recentLen = Math.max(1, recent30.length);
 
   const digits: DigitScoreItem[] = DIGITS_0_9.map((d) => {
     const count = counts.get(d) ?? 0;
     const lastIdx = lastSeen.get(d);
     const currentGap = lastIdx !== undefined ? n - 1 - lastIdx : n;
-    // Laplace Smoothing với prior 0.1 (alpha = 10 -> 10 * 0.1 = 1)
-    const markovProb = ( (transHits.get(d) ?? 0) + 1 ) / (stateOcc + 10);
-    // Weighted Score kết hợp: 65% Markov bậc 1 + 35% cân bằng tần suất thực nghiệm
+
+    // Laplace Smoothing mạnh hơn (alpha = 20 -> prior = 2/20 = 0.1) để chống nhiễu trên mẫu nhỏ ~200 kỳ
+    const markovProb = ((transHits.get(d) ?? 0) + 2) / (stateOcc + 20);
+    const recent30Rate = (recentCounts.get(d) ?? 0) / recentLen;
     const empiricalRate = n > 0 ? count / n : 0.1;
-    const balanceFactor = avgCount > 0 ? Math.max(0.5, Math.min(1.5, empiricalRate / 0.1)) : 1;
-    const weightedScore = Number((markovProb * 0.65 + (0.1 * balanceFactor) * 0.35).toFixed(5));
+    // Gap score nhẹ nhàng (bão hòa ở 15 kỳ) để cân bằng với momentum
+    const gapScore = (Math.min(currentGap, 15) / 15) * 0.12 + 0.04;
+
+    // Multi-Signal Ensemble: 40% Markov + 30% Momentum 30 kỳ + 15% Tần suất dài hạn + 15% Gap
+    const weightedScore = Number(
+      (markovProb * 0.4 + recent30Rate * 0.3 + empiricalRate * 0.15 + gapScore * 0.15).toFixed(5),
+    );
 
     return {
       digit: d,
@@ -263,37 +276,91 @@ export function generateDt123Suggestions(orderedDraws: Dt123DrawItem[]): Dt123Su
     currentGap: d.currentGap,
   }));
 
-  // Ghép Top 3 hàng chục × Top 3 hàng đơn vị cho Bộ 2 → lấy Top 5
-  const part2Candidates: Array<{ value: string; score: number; reason: string }> = [];
-  for (const t of part2Tens.digits.slice(0, 3)) {
-    for (const u of part2Units.digits.slice(0, 3)) {
-      part2Candidates.push({
+  // Ghép Top 5 hàng chục × Top 5 hàng đơn vị cho Bộ 2 → chọn Top 5 đa dạng bằng MMR Diversity
+  const part2Pool: Array<{ value: string; score: number; reason: string }> = [];
+  for (const t of part2Tens.digits.slice(0, 5)) {
+    for (const u of part2Units.digits.slice(0, 5)) {
+      part2Pool.push({
         value: `${t.digit}${u.digit}`,
         score: Number((t.weightedScore * u.weightedScore * 100).toFixed(4)),
         reason: `Chục ${t.digit} (Markov ${(t.markovProb * 100).toFixed(1)}%) × Đơn vị ${u.digit} (${(u.markovProb * 100).toFixed(1)}%)`,
       });
     }
   }
-  const part2Top = part2Candidates.sort((a, b) => b.score - a.score).slice(0, 5);
+  const part2Top: Array<{ value: string; score: number; reason: string }> = [];
+  const usedP2Tens = new Set<string>();
+  const usedP2Units = new Set<string>();
+  const p2Remaining = [...part2Pool];
+  while (part2Top.length < 5 && p2Remaining.length > 0) {
+    let bestIdx = 0;
+    let bestMmr = -1;
+    for (let i = 0; i < p2Remaining.length; i++) {
+      const c = p2Remaining[i];
+      let penalty = 1.0;
+      if (usedP2Tens.has(c.value[0])) penalty *= 0.55;
+      if (usedP2Units.has(c.value[1])) penalty *= 0.55;
+      const mmr = c.score * penalty;
+      if (mmr > bestMmr) {
+        bestMmr = mmr;
+        bestIdx = i;
+      }
+    }
+    const chosen = p2Remaining.splice(bestIdx, 1)[0];
+    part2Top.push(chosen);
+    usedP2Tens.add(chosen.value[0]);
+    usedP2Units.add(chosen.value[1]);
+  }
 
-  // Ghép Top 3 hàng trăm × Top 3 hàng chục × Top 3 hàng đơn vị cho Bộ 3 → ưu tiên tổng nằm trong vùng trung tâm [9..18]
-  const part3Candidates: Array<{ value: string; score: number; digitSum: number; reason: string }> = [];
-  for (const h of part3Hundreds.digits.slice(0, 3)) {
-    for (const t of part3Tens.digits.slice(0, 3)) {
-      for (const u of part3Units.digits.slice(0, 3)) {
-        const digitSum = Number(h.digit) + Number(t.digit) + Number(u.digit);
-        const centralBonus = digitSum >= 9 && digitSum <= 18 ? 1.1 : 1.0;
-        const score = Number((h.weightedScore * t.weightedScore * u.weightedScore * 1000 * centralBonus).toFixed(4));
-        part3Candidates.push({
+  // Ghép Top 5 trăm × Top 5 chục × Top 5 đơn vị cho Bộ 3 → Bell-curve Tổng [13.5] + Parity + MMR Diversity
+  const part3Pool: Array<{ value: string; score: number; digitSum: number; reason: string }> = [];
+  for (const h of part3Hundreds.digits.slice(0, 5)) {
+    for (const t of part3Tens.digits.slice(0, 5)) {
+      for (const u of part3Units.digits.slice(0, 5)) {
+        const d0 = Number(h.digit);
+        const d1 = Number(t.digit);
+        const d2 = Number(u.digit);
+        const digitSum = d0 + d1 + d2;
+        const sumWeight = Math.exp(-Math.pow((digitSum - 13.5) / 6.0, 2));
+        const evens = (d0 % 2 === 0 ? 1 : 0) + (d1 % 2 === 0 ? 1 : 0) + (d2 % 2 === 0 ? 1 : 0);
+        const parityBonus = evens === 1 || evens === 2 ? 1.08 : 0.94;
+        const score = Number(
+          (h.weightedScore * t.weightedScore * u.weightedScore * 1000 * sumWeight * parityBonus).toFixed(4),
+        );
+        part3Pool.push({
           value: `${h.digit}${t.digit}${u.digit}`,
           score,
           digitSum,
-          reason: `Phân rã vị trí (${h.digit}×${t.digit}×${u.digit}), tổng 3 số = ${digitSum}`,
+          reason: `Ensemble (${h.digit}×${t.digit}×${u.digit}), tổng = ${digitSum}`,
         });
       }
     }
   }
-  const part3Top = part3Candidates.sort((a, b) => b.score - a.score).slice(0, 5);
+  const part3Top: Array<{ value: string; score: number; digitSum: number; reason: string }> = [];
+  const usedP3H = new Set<string>();
+  const usedP3T = new Set<string>();
+  const usedP3U = new Set<string>();
+  const p3Remaining = [...part3Pool];
+  while (part3Top.length < 5 && p3Remaining.length > 0) {
+    let bestIdx = 0;
+    let bestMmr = -1;
+    for (let i = 0; i < p3Remaining.length; i++) {
+      const c = p3Remaining[i];
+      let penalty = 1.0;
+      if (usedP3H.has(c.value[0])) penalty *= 0.45;
+      if (usedP3T.has(c.value[1])) penalty *= 0.65;
+      if (usedP3U.has(c.value[2])) penalty *= 0.65;
+      const mmr = c.score * penalty;
+      if (mmr > bestMmr) {
+        bestMmr = mmr;
+        bestIdx = i;
+      }
+    }
+    const chosen = p3Remaining.splice(bestIdx, 1)[0];
+    part3Top.push(chosen);
+    usedP3H.add(chosen.value[0]);
+    usedP3T.add(chosen.value[1]);
+    usedP3U.add(chosen.value[2]);
+  }
 
   // Ghép Top 3 bộ vé 1-2-3 hoàn chỉnh
   const recommendedTickets = [0, 1, 2].map((idx) => {

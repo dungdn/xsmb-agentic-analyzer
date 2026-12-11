@@ -1,4 +1,4 @@
-import { BarChart3, Bot, Compass, Database, FlaskConical, Hash } from 'lucide-react';
+import { BarChart3, Bot, Compass, Database, FlaskConical, Hash, Sparkles } from 'lucide-react';
 import { useState } from 'react';
 import { AnalyticsTab } from './components/AnalyticsTab';
 import { DienToan123Tab } from './components/DienToan123Tab';
@@ -6,8 +6,9 @@ import { HeuristicsTab } from './components/HeuristicsTab';
 import { OverviewTab } from './components/OverviewTab';
 import { ResearchAgentTab } from './components/ResearchAgentTab';
 import { StatisticalLabTab } from './components/StatisticalLabTab';
+import { ThanTai4Tab } from './components/ThanTai4Tab';
 
-type TabKey = 'overview' | 'analytics' | 'stats' | 'heuristics' | 'dt123' | 'agent';
+type TabKey = 'overview' | 'analytics' | 'stats' | 'heuristics' | 'dt123' | 'tt4' | 'agent';
 
 export function App() {
   const [activeTab, setActiveTab] = useState<TabKey>('overview');
@@ -58,6 +59,12 @@ export function App() {
           <Hash size={16} /> Điện toán 1-2-3
         </button>
         <button
+          className={`tab-btn ${activeTab === 'tt4' ? 'active' : ''}`}
+          onClick={() => setActiveTab('tt4')}
+        >
+          <Sparkles size={16} /> Thần Tài 4
+        </button>
+        <button
           className={`tab-btn ${activeTab === 'agent' ? 'active' : ''}`}
           onClick={() => setActiveTab('agent')}
         >
@@ -71,6 +78,7 @@ export function App() {
         {activeTab === 'stats' && <StatisticalLabTab />}
         {activeTab === 'heuristics' && <HeuristicsTab />}
         {activeTab === 'dt123' && <DienToan123Tab />}
+        {activeTab === 'tt4' && <ThanTai4Tab />}
         {activeTab === 'agent' && <ResearchAgentTab />}
       </main>
     </div>
