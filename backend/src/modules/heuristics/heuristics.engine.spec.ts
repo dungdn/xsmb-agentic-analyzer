@@ -1,5 +1,7 @@
 import {
   buildAggregatedSuggestions,
+  computeDualWindowZScoreWeights,
+  getNextDrawStation,
   rankCandidatesFromSignals,
   rankDe3CangCandidates,
   theoreticalFrameHitProbability,
@@ -215,5 +217,52 @@ describe('Heuristics Rules & Backtest Math (HEU-002..HEU-003)', () => {
     // Top 2 phải khác cả càng hàng trăm lẫn đuôi Đề 2 số nhờ MMR
     expect(ranked3Cang[0].number[0]).not.toBe(ranked3Cang[1].number[0]);
     expect(ranked3Cang[0].number.slice(-2)).not.toBe(ranked3Cang[1].number.slice(-2));
+  });
+
+  it('computes Dual-Window Z-Score weights, prunes weak rules (Z < -1), and identifies next XSMB station', () => {
+    // 2026-12-02 là Thứ 4 -> kỳ kế tiếp Thứ 5 là Đài Hà Nội
+    expect(getNextDrawStation('2026-12-02').code).toBe('HANOI');
+    // 2026-12-05 là Thứ 7 -> kỳ kế tiếp Chủ Nhật là Đài Thái Bình
+    expect(getNextDrawStation('2026-12-05').code).toBe('THAIBINH');
+
+    const { weights, excludedRuleIds } = computeDualWindowZScoreWeights({
+      longMetrics: [
+        {
+          ruleId: 'strong_rule',
+          ruleName: 'Strong',
+          category: 'LO',
+          frameDays: 2,
+          triggers: 120,
+          hits: 90,
+          avgCandidatesPerTrigger: 2,
+          empiricalHitRate: 0.75,
+          theoreticalBaselineRate: 0.65,
+          diffVsBaseline: 0.1,
+          zStatistic: 2.2,
+          pValue: 0.027,
+          statisticallyBetterThanRandom: true,
+        },
+        {
+          ruleId: 'weak_rule',
+          ruleName: 'Weak',
+          category: 'DE',
+          frameDays: 3,
+          triggers: 120,
+          hits: 40,
+          avgCandidatesPerTrigger: 19,
+          empiricalHitRate: 0.33,
+          theoreticalBaselineRate: 0.47,
+          diffVsBaseline: -0.14,
+          zStatistic: -1.8,
+          pValue: 0.071,
+          statisticallyBetterThanRandom: false,
+        },
+      ],
+      excludeWeakRules: true,
+    });
+
+    expect(weights.get('strong_rule')).toBeGreaterThan(1.4);
+    expect(weights.get('weak_rule')).toBe(0);
+    expect(excludedRuleIds.has('weak_rule')).toBe(true);
   });
 });

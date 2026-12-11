@@ -4,6 +4,14 @@ Các thay đổi đáng chú ý của dự án được ghi tại đây.
 
 Định dạng dựa trên Keep a Changelog; version theo Semantic Versioning khi dự án có release.
 
+## [0.11.0] - 2026-12-11
+
+### Added & Improved (Nâng cấp độ chính xác Lô–Đề–3 Càng `v1.3.0` + End-to-End Top-K Ensemble Backtester)
+- **Dual-Window Z-Score Shrinkage (`computeDualWindowZScoreWeights`):** Thay trọng số `diffVsBaseline` thô bằng trọng số chuẩn hóa theo Z-score kết hợp dài hạn 365 ngày (`60%`) và ngắn hạn 60 ngày (`40%`), hỗ trợ tùy chọn loại cứng cầu đang âm sâu (`excludeWeakRules`, mặc định `false` theo kết quả A/B thực nghiệm).
+- **Station-Aware Momentum (`getNextDrawStation` / `computeStationMomentumMaps`):** Bổ sung tín hiệu tần suất theo đúng **Đài mở thưởng kỳ kế tiếp** (Hà Nội T2/T5, Quảng Ninh T3, Bắc Ninh T4, Hải Phòng T6, Nam Định T7, Thái Bình CN) không rò rỉ dữ liệu tương lai.
+- **End-to-End Top-K Ensemble Backtester (`POST /api/v1/heuristics/backtest-ensemble`):** Đánh giá Walk-Forward Out-of-Sample trực tiếp cho bộ số tổng hợp cuối cùng (**Top 3 Lô khung 1 & 2 ngày**, **Top 2 Đề khung 1 & 3 ngày**, **Top 2 Đề 3 càng**) so với Random Baseline, Z-score và p-value.
+- **UI `HeuristicsTab.tsx`:** Hiển thị nhãn **Đài kỳ tới**, thanh **Sức khỏe cầu (Dual-Window Z)**, công tắc lọc cầu âm (`Z < -1.0`), và khối **Kiểm định độ chính xác Bộ Top-K (Ensemble Backtest)**; hoàn thiện unit tests (**50/50 tests passed**).
+
 ## [0.10.2] - 2026-12-10
 
 ### Improved (Nâng cấp thuật toán Lô–Đề–3 Càng `heuristics-ensemble-mmr-v1.2.0`)

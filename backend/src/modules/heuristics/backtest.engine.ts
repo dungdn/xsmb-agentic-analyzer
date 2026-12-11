@@ -3,6 +3,7 @@ import { DE_3_CANG_RULES_META, evaluateDe3CangRules } from './rules/de-3cang-rul
 import { DE_RULES_META, evaluateDeRules } from './rules/de-rules';
 import {
   DrawSnapshotForRules,
+  getUtcDayOfWeek,
   HeuristicCategory,
   HeuristicRuleMeta,
   RankedCandidate,
@@ -14,7 +15,7 @@ import {
   MARKOV_DYNAMIC_RULES_META,
 } from './rules/markov-dynamic.rule';
 
-export const HEURISTICS_ENGINE_VERSION = 'heuristics-ensemble-mmr-v1.2.0';
+export const HEURISTICS_ENGINE_VERSION = 'heuristics-zscore-station-v1.3.0';
 
 export const ALL_HEURISTIC_RULES: HeuristicRuleMeta[] = [
   ...LO_RULES_META,
@@ -23,14 +24,74 @@ export const ALL_HEURISTIC_RULES: HeuristicRuleMeta[] = [
   ...MARKOV_DYNAMIC_RULES_META,
 ];
 
+export interface StationInfo {
+  code: string;
+  label: string;
+}
+
+const DOW_TO_STATION: Record<number, StationInfo> = {
+  0: { code: 'THAIBINH', label: 'Thái Bình (Chủ Nhật)' },
+  1: { code: 'HANOI', label: 'Hà Nội (Thứ 2)' },
+  2: { code: 'QUANGNINH', label: 'Quảng Ninh (Thứ 3)' },
+  3: { code: 'BACNINH', label: 'Bắc Ninh (Thứ 4)' },
+  4: { code: 'HANOI', label: 'Hà Nội (Thứ 5)' },
+  5: { code: 'HAIPHONG', label: 'Hải Phòng (Thứ 6)' },
+  6: { code: 'NAMDINH', label: 'Nam Định (Thứ 7)' },
+};
+
+export function getStationForDate(drawDate: string): StationInfo {
+  const dow = getUtcDayOfWeek(drawDate);
+  return DOW_TO_STATION[dow] ?? { code: 'HANOI', label: 'Hà Nội' };
+}
+
+export function getNextDrawStation(asOfDate: string): StationInfo {
+  const nextDow = (getUtcDayOfWeek(asOfDate) + 1) % 7;
+  return DOW_TO_STATION[nextDow] ?? { code: 'HANOI', label: 'Hà Nội' };
+}
+
+export function computeStationMomentumMaps(
+  orderedHistory: DrawSnapshotForRules[],
+  targetStationCode: string,
+): { stationLoFreqMap: Map<string, number>; stationDeFreqMap: Map<string, number> } {
+  const stationDraws = orderedHistory.filter(
+    (d) => getStationForDate(d.drawDate).code === targetStationCode,
+  );
+  const stationLoFreqMap = new Map<string, number>();
+  for (const d of stationDraws.slice(-30)) {
+    for (const num of new Set(d.results.map((r) => r.last2Digits))) {
+      stationLoFreqMap.set(num, (stationLoFreqMap.get(num) ?? 0) + 1);
+    }
+  }
+  const stationDeFreqMap = new Map<string, number>();
+  for (const d of stationDraws.slice(-60)) {
+    const db = d.results.find((r) => r.prizeCode === 'DB');
+    if (db?.last2Digits) {
+      stationDeFreqMap.set(db.last2Digits, (stationDeFreqMap.get(db.last2Digits) ?? 0) + 1);
+    }
+  }
+  return { stationLoFreqMap, stationDeFreqMap };
+}
+
+export interface RuleWeightDiagnostic {
+  ruleId: string;
+  zLong: number;
+  zShort: number;
+  blendedZ: number;
+  weight: number;
+  excluded: boolean;
+}
+
 export interface AggregatedSuggestions {
   asOfDate: string;
   algorithmVersion: string;
+  nextStation: StationInfo;
+  excludeWeakRules: boolean;
   loSuggestions: RankedCandidate[];
   deSuggestions: RankedCandidate[];
   de3CangSuggestions: RankedCandidate[];
   cangDigitConfluence: Array<{ digit: string; count: number; matchedRules: string[] }>;
   activeSignals: RuleSignal[];
+  ruleDiagnostics: RuleWeightDiagnostic[];
   disclaimer: string;
 }
 
@@ -57,13 +118,21 @@ export function rankCandidatesFromSignals(
     currentGapByNumber?: Map<string, number>;
     ruleLiftWeights?: Map<string, number>;
     recentFreqByNumber?: Map<string, number>;
+    stationFreqByNumber?: Map<string, number>;
+    excludedRuleIds?: Set<string>;
     applyLoGanPenalty?: boolean;
     diversifyReversePairs?: boolean;
   },
 ): RankedCandidate[] {
+  const triggeredAll = signals.filter((sig) => sig.triggered && sig.candidates.length > 0);
+  const filteredSignals = options?.excludedRuleIds?.size
+    ? triggeredAll.filter((sig) => !options.excludedRuleIds!.has(sig.ruleId))
+    : triggeredAll;
+  // Safety fallback: nếu lọc hết mọi cầu trong hạng mục, giữ lại tập ban đầu để không trả rỗng
+  const usableSignals = filteredSignals.length > 0 ? filteredSignals : triggeredAll;
+
   // Sắp xếp tín hiệu theo đóng góp mạnh trước để giảm trọng số cầu trùng hệt tập số (chống double-counting)
-  const activeSignals = signals
-    .filter((sig) => sig.triggered && sig.candidates.length > 0)
+  const activeSignals = usableSignals
     .map((sig) => {
       const densityWeight = 1 / Math.sqrt(sig.candidates.length);
       const liftWeight = options?.ruleLiftWeights?.get(sig.ruleId) ?? 1.0;
@@ -98,16 +167,28 @@ export function rankCandidatesFromSignals(
       if (v > maxFreq) maxFreq = v;
     }
   }
+  let maxStationFreq = 0;
+  if (options?.stationFreqByNumber) {
+    for (const v of options.stationFreqByNumber.values()) {
+      if (v > maxStationFreq) maxStationFreq = v;
+    }
+  }
 
   const scoredPool = Array.from(map.entries())
     .map(([num, entry]) => {
       const gap = options?.currentGapByNumber?.get(num) ?? null;
       let adjustedScore = entry.score;
 
-      // Tie-breaker thống kê theo tần suất gần đây (thay vì ưu tiên số nhỏ 00..09)
+      // Tie-breaker thống kê theo tần suất toàn cục gần đây (thay vì ưu tiên số nhỏ 00..09)
       if (options?.recentFreqByNumber && maxFreq > 0) {
         const normFreq = (options.recentFreqByNumber.get(num) ?? 0) / maxFreq;
-        adjustedScore += 0.03 * normFreq;
+        adjustedScore += 0.025 * normFreq;
+      }
+
+      // Tín hiệu Station-Aware Momentum (tần suất của đúng Đài mở thưởng kỳ kế tiếp)
+      if (options?.stationFreqByNumber && maxStationFreq > 0) {
+        const normStation = (options.stationFreqByNumber.get(num) ?? 0) / maxStationFreq;
+        adjustedScore += 0.04 * normStation;
       }
 
       // Phạt mềm Lô gan sâu & thưởng nhẹ nhịp gap cân bằng (1..6 kỳ)
@@ -173,6 +254,7 @@ export function rankDe3CangCandidates(
   rankedDe: RankedCandidate[],
   maxItems: number,
   ruleLiftWeights?: Map<string, number>,
+  excludedRuleIds?: Set<string>,
 ): RankedCandidate[] {
   const deScoreMap = new Map<string, number>();
   let maxDeScore = 0;
@@ -181,9 +263,14 @@ export function rankDe3CangCandidates(
     if (d.weightedScore > maxDeScore) maxDeScore = d.weightedScore;
   }
 
+  const triggeredAll = de3CangSignals.filter((sig) => sig.triggered && sig.candidates.length > 0);
+  const filteredSignals = excludedRuleIds?.size
+    ? triggeredAll.filter((sig) => !excludedRuleIds.has(sig.ruleId))
+    : triggeredAll;
+  const usableSignals = filteredSignals.length > 0 ? filteredSignals : triggeredAll;
+
   const cangMap = new Map<string, { rules: Set<string>; cangScore: number }>();
-  for (const sig of de3CangSignals) {
-    if (!sig.triggered || sig.candidates.length === 0) continue;
+  for (const sig of usableSignals) {
     const cangCount = Math.max(1, sig.cangDigits?.length ?? 1);
     const densityWeight = 1 / Math.sqrt(cangCount);
     const liftWeight = ruleLiftWeights?.get(sig.ruleId) ?? 1.0;
@@ -248,21 +335,58 @@ export function rankDe3CangCandidates(
 }
 
 /**
- * Tính trọng số Rolling Out-of-Sample Lift từ kết quả backtest quá khứ (không nhìn tương lai):
- * w_r = clamp(0.4, 1.8, 1 + 3 * diffVsBaseline)
+ * Tính trọng số chuẩn hóa theo Z-score kết hợp Dual-Window (60% dài hạn 365d + 40% ngắn hạn 60d):
+ * w_r = clamp(0.25, 1.85, 1 + 0.25 * blendedZ)
+ * Khi excludeWeakRules = true, các cầu có blendedZ < -1.0 (và triggers >= 25) sẽ bị loại khỏi tổ hợp.
+ */
+export function computeDualWindowZScoreWeights(params: {
+  longMetrics: RuleBacktestMetric[];
+  shortMetrics?: RuleBacktestMetric[];
+  excludeWeakRules?: boolean;
+}): {
+  weights: Map<string, number>;
+  excludedRuleIds: Set<string>;
+  diagnostics: RuleWeightDiagnostic[];
+} {
+  const { longMetrics, shortMetrics = [], excludeWeakRules = false } = params;
+  const shortMap = new Map(shortMetrics.map((m) => [m.ruleId, m]));
+  const weights = new Map<string, number>();
+  const excludedRuleIds = new Set<string>();
+  const diagnostics: RuleWeightDiagnostic[] = [];
+
+  for (const mLong of longMetrics) {
+    const mShort = shortMap.get(mLong.ruleId);
+    const zLong = mLong.triggers >= 15 ? mLong.zStatistic : 0;
+    const zShort = mShort && mShort.triggers >= 8 ? mShort.zStatistic : zLong;
+    const blendedZ = Number((0.6 * zLong + 0.4 * zShort).toFixed(3));
+    const isWeak = excludeWeakRules && mLong.triggers >= 25 && blendedZ < -1.0;
+
+    const raw = 1 + 0.25 * blendedZ;
+    const clamped = isWeak ? 0 : Math.max(0.25, Math.min(1.85, raw));
+    const roundedWeight = Number(clamped.toFixed(4));
+
+    weights.set(mLong.ruleId, roundedWeight);
+    if (isWeak) excludedRuleIds.add(mLong.ruleId);
+
+    diagnostics.push({
+      ruleId: mLong.ruleId,
+      zLong: Number(zLong.toFixed(2)),
+      zShort: Number(zShort.toFixed(2)),
+      blendedZ,
+      weight: roundedWeight,
+      excluded: isWeak,
+    });
+  }
+
+  diagnostics.sort((a, b) => b.blendedZ - a.blendedZ);
+  return { weights, excludedRuleIds, diagnostics };
+}
+
+/**
+ * Wrapper tương thích ngược: tính trọng số Z-score Shrinkage từ 1 bảng metric.
  */
 export function computeRuleLiftWeights(metrics: RuleBacktestMetric[]): Map<string, number> {
-  const weights = new Map<string, number>();
-  for (const m of metrics) {
-    if (m.triggers < 15) {
-      weights.set(m.ruleId, 1.0);
-      continue;
-    }
-    const raw = 1 + 3 * m.diffVsBaseline;
-    const clamped = Math.max(0.4, Math.min(1.8, raw));
-    weights.set(m.ruleId, Number(clamped.toFixed(4)));
-  }
-  return weights;
+  return computeDualWindowZScoreWeights({ longMetrics: metrics }).weights;
 }
 
 /**
@@ -273,8 +397,13 @@ export function buildAggregatedSuggestions(
   options?: {
     currentLoGapMap?: Map<string, number>;
     ruleLiftWeights?: Map<string, number>;
+    excludedRuleIds?: Set<string>;
+    ruleDiagnostics?: RuleWeightDiagnostic[];
+    excludeWeakRules?: boolean;
     recentLoFreqMap?: Map<string, number>;
     recentDeFreqMap?: Map<string, number>;
+    stationLoFreqMap?: Map<string, number>;
+    stationDeFreqMap?: Map<string, number>;
   },
 ): AggregatedSuggestions {
   if (orderedHistory.length === 0) {
@@ -282,6 +411,15 @@ export function buildAggregatedSuggestions(
   }
   const latest = orderedHistory[orderedHistory.length - 1];
   const recentWindow = orderedHistory.slice(-8);
+  const nextStation = getNextDrawStation(latest.drawDate);
+
+  const stationMaps =
+    options?.stationLoFreqMap && options?.stationDeFreqMap
+      ? {
+          stationLoFreqMap: options.stationLoFreqMap,
+          stationDeFreqMap: options.stationDeFreqMap,
+        }
+      : computeStationMomentumMaps(orderedHistory, nextStation.code);
 
   const markovSignals = evaluateMarkovDynamicRules(orderedHistory);
   const loSignals = [
@@ -296,13 +434,17 @@ export function buildAggregatedSuggestions(
   const rankedLo = rankCandidatesFromSignals(loSignals, 12, {
     currentGapByNumber: options?.currentLoGapMap,
     ruleLiftWeights: options?.ruleLiftWeights,
+    excludedRuleIds: options?.excludedRuleIds,
     recentFreqByNumber: options?.recentLoFreqMap,
+    stationFreqByNumber: stationMaps.stationLoFreqMap,
     applyLoGanPenalty: true,
     diversifyReversePairs: true,
   });
   const rankedDe = rankCandidatesFromSignals(deSignals, 12, {
     ruleLiftWeights: options?.ruleLiftWeights,
+    excludedRuleIds: options?.excludedRuleIds,
     recentFreqByNumber: options?.recentDeFreqMap,
+    stationFreqByNumber: stationMaps.stationDeFreqMap,
   });
 
   // Top 6 ứng viên Đề 2 số có Weighted Score cao nhất làm nền để ghép 4 phương pháp Đề 3 càng
@@ -312,6 +454,7 @@ export function buildAggregatedSuggestions(
   // Chấm điểm đồng thuận chữ số càng (0-9) từ 4 phương pháp ghép càng
   const cangMap = new Map<string, Set<string>>();
   for (const sig of de3CangSignals) {
+    if (options?.excludedRuleIds?.has(sig.ruleId)) continue;
     for (const d of sig.cangDigits ?? []) {
       if (!cangMap.has(d)) cangMap.set(d, new Set());
       cangMap.get(d)!.add(sig.ruleId);
@@ -330,18 +473,22 @@ export function buildAggregatedSuggestions(
     rankedDe,
     18,
     options?.ruleLiftWeights,
+    options?.excludedRuleIds,
   );
 
   return {
     asOfDate: latest.drawDate,
     algorithmVersion: HEURISTICS_ENGINE_VERSION,
+    nextStation,
+    excludeWeakRules: Boolean(options?.excludeWeakRules),
     loSuggestions: rankedLo,
     deSuggestions: rankedDe,
     de3CangSuggestions: rankedDe3Cang,
     cangDigitConfluence,
     activeSignals: [...loSignals, ...deSignals, ...de3CangSignals],
+    ruleDiagnostics: options?.ruleDiagnostics ?? [],
     disclaimer:
-      'CHỈ PHỤC VỤ THAM KHẢO & NGHIÊN CỨU LOCAL (ADR-012): Xếp hạng theo Weighted Score v1.2 (mật độ 1/√|C| × Rolling Lift + Factorized Markov + chống trùng lặp & MMR Diversity). Kết quả xổ số thực tế là ngẫu nhiên; không sử dụng cho mục đích cá cược.',
+      'CHỈ PHỤC VỤ THAM KHẢO & NGHIÊN CỨU LOCAL (ADR-012): Xếp hạng theo Dual-Window Z-Score Shrinkage (365d + 60d) + Station-Aware Momentum + Factorized Markov & MMR Diversity (v1.3.0). Kết quả xổ số thực tế là ngẫu nhiên; không sử dụng cho mục đích cá cược.',
   };
 }
 
@@ -592,4 +739,237 @@ export function runWalkForwardBacktest(params: {
   }
 
   return metrics;
+}
+
+export interface EnsembleBucketMetric {
+  label: string;
+  category: HeuristicCategory;
+  topK: number;
+  frameDays: number;
+  evaluatedDraws: number;
+  hits: number;
+  empiricalHitRate: number;
+  theoreticalBaselineRate: number;
+  diffVsBaseline: number;
+  zStatistic: number;
+  pValue: number;
+  avgHitsPerDraw?: number;
+}
+
+export interface EnsembleTopKBacktestResult {
+  algorithmVersion: string;
+  excludeWeakRules: boolean;
+  evaluatedDraws: number;
+  fromDate: string | null;
+  toDate: string | null;
+  buckets: EnsembleBucketMetric[];
+}
+
+function buildBucketMetric(params: {
+  label: string;
+  category: HeuristicCategory;
+  topK: number;
+  frameDays: number;
+  evaluatedDraws: number;
+  hits: number;
+  avgHitsPerDraw?: number;
+}): EnsembleBucketMetric {
+  const { label, category, topK, frameDays, evaluatedDraws, hits, avgHitsPerDraw } = params;
+  const empiricalHitRate = evaluatedDraws > 0 ? hits / evaluatedDraws : 0;
+  const theoreticalBaselineRate = theoreticalFrameHitProbability(category, topK, frameDays);
+  const expected = evaluatedDraws * theoreticalBaselineRate;
+  const std = Math.sqrt(evaluatedDraws * theoreticalBaselineRate * (1 - theoreticalBaselineRate));
+  const zStatistic = std > 0 ? (hits - expected) / std : 0;
+  const pValue = evaluatedDraws >= 10 ? twoSidedNormalPValue(zStatistic) : 1;
+
+  return {
+    label,
+    category,
+    topK,
+    frameDays,
+    evaluatedDraws,
+    hits,
+    empiricalHitRate: Number(empiricalHitRate.toFixed(6)),
+    theoreticalBaselineRate: Number(theoreticalBaselineRate.toFixed(6)),
+    diffVsBaseline: Number((empiricalHitRate - theoreticalBaselineRate).toFixed(6)),
+    zStatistic: Number(zStatistic.toFixed(3)),
+    pValue: Number(pValue.toFixed(4)),
+    ...(avgHitsPerDraw !== undefined ? { avgHitsPerDraw: Number(avgHitsPerDraw.toFixed(3)) } : {}),
+  };
+}
+
+/**
+ * End-to-End Walk-Forward Backtester cho chính bộ gợi ý tổng hợp cuối cùng
+ * (Top 3 Lô lọc gan, Top 2 Đề, Top 2 Đề 3 càng), tuyệt đối không look-ahead bias.
+ */
+export function runEnsembleTopKBacktest(params: {
+  orderedDraws: DrawSnapshotForRules[];
+  evalDrawsCount: number;
+  excludeWeakRules?: boolean;
+  refreshIntervalDraws?: number;
+}): EnsembleTopKBacktestResult {
+  const {
+    orderedDraws,
+    evalDrawsCount,
+    excludeWeakRules = true,
+    refreshIntervalDraws = 21,
+  } = params;
+
+  const n = orderedDraws.length;
+  // Cần ít nhất 3 kỳ phía sau để chấm trọn khung 3 ngày của Đề
+  const maxEvalEnd = n - 4;
+  const minStart = Math.max(45, maxEvalEnd - evalDrawsCount + 1);
+
+  if (maxEvalEnd < minStart) {
+    return {
+      algorithmVersion: HEURISTICS_ENGINE_VERSION,
+      excludeWeakRules,
+      evaluatedDraws: 0,
+      fromDate: null,
+      toDate: null,
+      buckets: [],
+    };
+  }
+
+  // Pre-extract nhanh
+  const loSets = orderedDraws.map((d) => new Set(d.results.map((r) => r.last2Digits)));
+  const deVals = orderedDraws.map((d) => d.results.find((r) => r.prizeCode === 'DB')?.last2Digits ?? null);
+  const de3Vals = orderedDraws.map((d) => d.results.find((r) => r.prizeCode === 'DB')?.last3Digits ?? null);
+
+  let lo1dAny = 0;
+  let lo1dTotalHits = 0;
+  let lo2dAny = 0;
+  let de1dHits = 0;
+  let de3dHits = 0;
+  let de3c1dHits = 0;
+  let evaluated = 0;
+
+  let cachedWeights = new Map<string, number>();
+  let cachedExcluded = new Set<string>();
+
+  for (let i = minStart; i <= maxEvalEnd; i++) {
+    if ((i - minStart) % refreshIntervalDraws === 0) {
+      const longWin = orderedDraws.slice(Math.max(0, i - 365), i + 1);
+      const shortWin = orderedDraws.slice(Math.max(0, i - 60), i + 1);
+      const longMetrics = longWin.length >= 40 ? runWalkForwardBacktest({ orderedDraws: longWin }) : [];
+      const shortMetrics = shortWin.length >= 25 ? runWalkForwardBacktest({ orderedDraws: shortWin }) : [];
+      const dual = computeDualWindowZScoreWeights({
+        longMetrics,
+        shortMetrics,
+        excludeWeakRules,
+      });
+      cachedWeights = dual.weights;
+      cachedExcluded = dual.excludedRuleIds;
+    }
+
+    const hist = orderedDraws.slice(0, i + 1);
+    const recent40 = hist.slice(-40);
+    const gapMap = new Map<string, number>();
+    for (let num = 0; num < 100; num++) {
+      const lbl = String(num).padStart(2, '0');
+      let gap = recent40.length;
+      for (let k = recent40.length - 1; k >= 0; k--) {
+        if (loSets[i - (recent40.length - 1 - k)].has(lbl)) {
+          gap = recent40.length - 1 - k;
+          break;
+        }
+      }
+      gapMap.set(lbl, gap);
+    }
+
+    const freqLo = new Map<string, number>();
+    for (let k = Math.max(0, i - 29); k <= i; k++) {
+      for (const num of loSets[k]) {
+        freqLo.set(num, (freqLo.get(num) ?? 0) + 1);
+      }
+    }
+    const freqDe = new Map<string, number>();
+    for (let k = Math.max(0, i - 59); k <= i; k++) {
+      const dv = deVals[k];
+      if (dv) freqDe.set(dv, (freqDe.get(dv) ?? 0) + 1);
+    }
+
+    const sug = buildAggregatedSuggestions(hist, {
+      currentLoGapMap: gapMap,
+      ruleLiftWeights: cachedWeights,
+      excludedRuleIds: cachedExcluded,
+      excludeWeakRules,
+      recentLoFreqMap: freqLo,
+      recentDeFreqMap: freqDe,
+    });
+
+    const topDe = sug.deSuggestions.slice(0, 2).map((x) => x.number);
+    const topDe3 = sug.de3CangSuggestions.slice(0, 2).map((x) => x.number);
+    const nonGan = sug.loSuggestions.filter((x) => !x.isLoGanWarning);
+    const topLo = (nonGan.length >= 3 ? nonGan : sug.loSuggestions).slice(0, 3).map((x) => x.number);
+
+    const hits1 = topLo.filter((x) => loSets[i + 1].has(x)).length;
+    if (hits1 > 0) lo1dAny++;
+    lo1dTotalHits += hits1;
+    if (topLo.some((x) => loSets[i + 1].has(x) || loSets[i + 2].has(x))) lo2dAny++;
+
+    const d1 = deVals[i + 1];
+    const d2 = deVals[i + 2];
+    const d3 = deVals[i + 3];
+    if (d1 && topDe.includes(d1)) de1dHits++;
+    if ((d1 && topDe.includes(d1)) || (d2 && topDe.includes(d2)) || (d3 && topDe.includes(d3))) {
+      de3dHits++;
+    }
+
+    const d3c1 = de3Vals[i + 1];
+    if (d3c1 && topDe3.includes(d3c1)) de3c1dHits++;
+
+    evaluated++;
+  }
+
+  return {
+    algorithmVersion: HEURISTICS_ENGINE_VERSION,
+    excludeWeakRules,
+    evaluatedDraws: evaluated,
+    fromDate: orderedDraws[minStart].drawDate,
+    toDate: orderedDraws[maxEvalEnd].drawDate,
+    buckets: [
+      buildBucketMetric({
+        label: 'Top 3 Lô (Khung 1 ngày)',
+        category: 'LO',
+        topK: 3,
+        frameDays: 1,
+        evaluatedDraws: evaluated,
+        hits: lo1dAny,
+        avgHitsPerDraw: evaluated > 0 ? lo1dTotalHits / evaluated : 0,
+      }),
+      buildBucketMetric({
+        label: 'Top 3 Lô (Khung 2 ngày)',
+        category: 'LO',
+        topK: 3,
+        frameDays: 2,
+        evaluatedDraws: evaluated,
+        hits: lo2dAny,
+      }),
+      buildBucketMetric({
+        label: 'Top 2 Đề (Khung 1 ngày)',
+        category: 'DE',
+        topK: 2,
+        frameDays: 1,
+        evaluatedDraws: evaluated,
+        hits: de1dHits,
+      }),
+      buildBucketMetric({
+        label: 'Top 2 Đề (Khung 3 ngày)',
+        category: 'DE',
+        topK: 2,
+        frameDays: 3,
+        evaluatedDraws: evaluated,
+        hits: de3dHits,
+      }),
+      buildBucketMetric({
+        label: 'Top 2 Đề 3 Càng (Khung 1 ngày)',
+        category: 'DE_3_CANG',
+        topK: 2,
+        frameDays: 1,
+        evaluatedDraws: evaluated,
+        hits: de3c1dHits,
+      }),
+    ],
+  };
 }

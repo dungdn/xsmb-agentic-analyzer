@@ -174,10 +174,16 @@ export const api = {
     }),
   listReports: () => request<ReportListItem[]>('/reports?limit=15'),
   getReport: (id: string) => request<{ id: string; title: string; reportMarkdown: string }>(`/reports/${id}`),
-  getHeuristicSuggestions: (asOfDate?: string) =>
-    request<any>(`/heuristics/suggestions${asOfDate ? `?asOfDate=${asOfDate}` : ''}`),
+  getHeuristicSuggestions: (asOfDate?: string, excludeWeakRules = false) => {
+    const qs = new URLSearchParams();
+    if (asOfDate) qs.set('asOfDate', asOfDate);
+    qs.set('excludeWeakRules', String(excludeWeakRules));
+    return request<any>(`/heuristics/suggestions?${qs.toString()}`);
+  },
   runHeuristicBacktest: (body: { fromDate: string; toDate: string; frameDays?: number }) =>
     request<any>('/heuristics/backtest', { method: 'POST', body: JSON.stringify(body) }),
+  runEnsembleBacktest: (body: { toDate?: string; evalDraws?: number; excludeWeakRules?: boolean }) =>
+    request<any>('/heuristics/backtest-ensemble', { method: 'POST', body: JSON.stringify(body) }),
   syncRss: (forceBeforeCutoff = false) =>
     request<any>('/ingestion/sync-rss', {
       method: 'POST',
