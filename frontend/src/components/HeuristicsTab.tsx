@@ -138,7 +138,7 @@ export function HeuristicsTab() {
     <div>
       <div className="alert alert-warn" style={{ marginTop: 0, marginBottom: 16 }}>
         <strong>Chế độ nghiên cứu Local (ADR-012):</strong> Các bộ số tham khảo dưới đây được sinh xác
-        định từ 16 quy tắc dân gian (Lô, Đề 2 số, Đề 3 càng). Luôn đối chiếu với{' '}
+        định từ 22 quy tắc (Lô, Đề 2 số, Đề 3 càng, GĐB về Kép &amp; Factorized Markov). Luôn đối chiếu với{' '}
         <strong>Bảng Backtest Lịch sử</strong> bên dưới để đánh giá khách quan so với xác suất ngẫu
         nhiên lý thuyết.
       </div>
@@ -189,7 +189,7 @@ export function HeuristicsTab() {
                     </h3>
                     <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                       <span className="badge badge-warn">
-                        Weighted Score (1/√|C| × Rolling Lift + Markov) &amp; lọc lô gan • Chỉ tham khảo
+                        Ensemble v1.2 (Rolling Lift + Factorized Markov + MMR) &amp; lọc lô gan • Chỉ tham khảo
                       </span>
                       <button
                         className="btn"
@@ -317,6 +317,48 @@ export function HeuristicsTab() {
                       </tr>
                     </tbody>
                   </table>
+
+                  {suggestions.nextActualDraw && (
+                    <div
+                      className="alert"
+                      style={{
+                        marginTop: 12,
+                        marginBottom: 0,
+                        background: 'rgba(15, 23, 42, 0.55)',
+                        border: '1px solid rgba(148, 163, 184, 0.35)',
+                      }}
+                    >
+                      <strong>
+                        Đối chiếu kỳ thực tế kế tiếp ({suggestions.nextActualDraw.drawDate}):
+                      </strong>{' '}
+                      Đề về{' '}
+                      <span className="mono" style={{ fontWeight: 700, color: '#6ee7b7' }}>
+                        {suggestions.nextActualDraw.actualDe ?? '—'}
+                      </span>{' '}
+                      (3 càng:{' '}
+                      <span className="mono" style={{ fontWeight: 700, color: '#fcd34d' }}>
+                        {suggestions.nextActualDraw.actualDe3Cang ?? '—'}
+                      </span>
+                      ) • Top 2 Đề:{' '}
+                      <strong>
+                        {suggestions.nextActualDraw.topDeHits.length > 0
+                          ? `Trúng ${suggestions.nextActualDraw.topDeHits.join(', ')}`
+                          : 'Không trúng'}
+                      </strong>{' '}
+                      • Top 2 Ba càng:{' '}
+                      <strong>
+                        {suggestions.nextActualDraw.topDe3CangHits.length > 0
+                          ? `Trúng ${suggestions.nextActualDraw.topDe3CangHits.join(', ')}`
+                          : 'Không trúng'}
+                      </strong>{' '}
+                      • Top 3 Lô:{' '}
+                      <strong>
+                        {suggestions.nextActualDraw.topLoHits.length > 0
+                          ? `Trúng ${suggestions.nextActualDraw.topLoHits.length}/3 (${suggestions.nextActualDraw.topLoHits.join(', ')})`
+                          : '0/3'}
+                      </strong>
+                    </div>
+                  )}
                 </div>
               );
             })()}

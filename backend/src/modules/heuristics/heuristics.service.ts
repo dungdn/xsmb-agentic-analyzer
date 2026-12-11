@@ -105,16 +105,86 @@ export class HeuristicsService {
       currentGapMap.set(label, gap);
     }
 
+    // Tính tần suất 30 kỳ gần nhất (Lô) & 60 kỳ gần nhất (Đề) làm tie-breaker thống kê (chỉ dùng dữ liệu <= asOfDate)
+    const recentLoFreqMap = new Map<string, number>();
+    for (const d of orderedAsc.slice(-30)) {
+      const uniq = new Set(d.results.map((r) => r.last2Digits));
+      for (const num of uniq) {
+        recentLoFreqMap.set(num, (recentLoFreqMap.get(num) ?? 0) + 1);
+      }
+    }
+    const recentDeFreqMap = new Map<string, number>();
+    for (const d of orderedAsc.slice(-60)) {
+      const db = d.results.find((r) => r.prizeCode === 'DB');
+      if (db?.last2Digits) {
+        recentDeFreqMap.set(db.last2Digits, (recentDeFreqMap.get(db.last2Digits) ?? 0) + 1);
+      }
+    }
+
     // Tính trọng số Rolling Lift trên tối đa 365 kỳ quá khứ (chỉ dùng dữ liệu <= asOfDate)
     const rollingWindow = orderedAsc.slice(-365);
     const rollingMetrics =
       rollingWindow.length >= 40 ? runWalkForwardBacktest({ orderedDraws: rollingWindow }) : [];
     const ruleLiftWeights = computeRuleLiftWeights(rollingMetrics);
 
-    return buildAggregatedSuggestions(orderedAsc, {
+    const suggestions = buildAggregatedSuggestions(orderedAsc, {
       currentLoGapMap: currentGapMap,
       ruleLiftWeights,
+      recentLoFreqMap,
+      recentDeFreqMap,
     });
+
+    // Nếu đã có kỳ quay kế tiếp sau asOfDate trong DB, trả kèm kết quả thực tế để đối chiếu nhanh
+    const latestAsOfUtc = toUtcDate(suggestions.asOfDate);
+    const nextDraw = await this.prisma.draw.findFirst({
+      where: {
+        drawDate: { gt: latestAsOfUtc },
+        status: { in: ['verified', 'corrected'] },
+      },
+      orderBy: { drawDate: 'asc' },
+      include: {
+        results: {
+          select: { prizeCode: true, last2Digits: true, last3Digits: true },
+        },
+      },
+    });
+
+    let nextActualDraw: {
+      drawDate: string;
+      actualDe: string | null;
+      actualDe3Cang: string | null;
+      topDeHits: string[];
+      topDe3CangHits: string[];
+      topLoHits: string[];
+    } | null = null;
+
+    if (nextDraw) {
+      const dbRes = nextDraw.results.find((r) => r.prizeCode === 'DB');
+      const actualDe = dbRes?.last2Digits ?? null;
+      const actualDe3Cang = dbRes?.last3Digits ?? null;
+      const loSet = new Set(nextDraw.results.map((r) => r.last2Digits));
+
+      const topDe = suggestions.deSuggestions.slice(0, 2).map((x) => x.number);
+      const topDe3Cang = suggestions.de3CangSuggestions.slice(0, 2).map((x) => x.number);
+      const nonGanLo = suggestions.loSuggestions.filter((x) => !x.isLoGanWarning);
+      const topLo = (nonGanLo.length >= 3 ? nonGanLo : suggestions.loSuggestions)
+        .slice(0, 3)
+        .map((x) => x.number);
+
+      nextActualDraw = {
+        drawDate: formatUtcDate(nextDraw.drawDate),
+        actualDe,
+        actualDe3Cang,
+        topDeHits: actualDe && topDe.includes(actualDe) ? [actualDe] : [],
+        topDe3CangHits: actualDe3Cang && topDe3Cang.includes(actualDe3Cang) ? [actualDe3Cang] : [],
+        topLoHits: topLo.filter((n) => loSet.has(n)),
+      };
+    }
+
+    return {
+      ...suggestions,
+      nextActualDraw,
+    };
   }
 
   async runBacktest(rawInput: unknown) {
@@ -169,7 +239,7 @@ export class HeuristicsService {
     const summary = `Walk-Forward Backtest ${metrics.length} phương pháp soi cầu trên ${orderedDraws.length} kỳ (${fromDate} → ${toDate}).`;
     const limitations = [
       'Backtest walk-forward chỉ phản ánh hiệu suất lịch sử; không đảm bảo kết quả cho các kỳ mở thưởng tương lai.',
-      'Khi đồng thời backtest 16 quy tắc ở mức alpha = 0.05, xác suất có ít nhất 1 quy tắc vô tình vượt ngưỡng ngẫu nhiên (Multiple Testing) là khá cao.',
+      `Khi đồng thời backtest ${ALL_HEURISTIC_RULES.length} quy tắc ở mức alpha = 0.05, xác suất có ít nhất 1 quy tắc vô tình vượt ngưỡng ngẫu nhiên (Multiple Testing) là khá cao.`,
     ];
 
     const run = await this.prisma.analysisRun.create({

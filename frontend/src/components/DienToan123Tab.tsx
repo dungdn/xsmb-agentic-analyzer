@@ -20,8 +20,24 @@ export function DienToan123Tab() {
   const [bfFrom, setBfFrom] = useState('2026-05-01');
   const [bfTo, setBfTo] = useState('2026-05-23');
   const [bfLoading, setBfLoading] = useState(false);
+  const [asOfDate, setAsOfDate] = useState('');
+  const [sugLoading, setSugLoading] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+
+  async function handleLoadSuggestionsByDate(dateArg?: string) {
+    setSugLoading(true);
+    setErr(null);
+    try {
+      const sug = await api.getDt123Suggestions(dateArg || undefined);
+      setSuggestions(sug);
+      if (sug.asOfDate) setAsOfDate(sug.asOfDate);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSugLoading(false);
+    }
+  }
 
   async function handleBackfill() {
     setBfLoading(true);
@@ -49,6 +65,7 @@ export function DienToan123Tab() {
         const [ana, sug] = await Promise.all([api.getDt123Analytics(), api.getDt123Suggestions()]);
         setAnalytics(ana);
         setSuggestions(sug);
+        if (sug.asOfDate) setAsOfDate(sug.asOfDate);
       }
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
@@ -180,7 +197,26 @@ export function DienToan123Tab() {
 
       {suggestions && (
         <div className="card" style={{ marginBottom: 16 }}>
-          <h2>1. Gợi ý bộ số tham khảo Điện toán 1-2-3 (Positional Markov — tại ngày {suggestions.asOfDate})</h2>
+          <h2>1. Gợi ý bộ số tham khảo Điện toán 1-2-3 theo ngày (Positional Markov)</h2>
+          <div className="form-row">
+            <div className="field">
+              <label>Tính từ dữ liệu đến ngày (asOfDate)</label>
+              <input type="date" value={asOfDate} onChange={(e) => setAsOfDate(e.target.value)} />
+            </div>
+            <button
+              className="btn"
+              onClick={() => handleLoadSuggestionsByDate(asOfDate)}
+              disabled={sugLoading}
+            >
+              {sugLoading ? 'Đang tính...' : 'Xem gợi ý theo ngày'}
+            </button>
+            {suggestions.nextActualDraw && (
+              <span className="badge badge-ok" style={{ padding: '7px 12px' }}>
+                Kết quả kỳ kế tiếp ({suggestions.nextActualDraw.drawDate}):{' '}
+                <strong className="mono">{suggestions.nextActualDraw.fullCode}</strong>
+              </span>
+            )}
+          </div>
           <div
             className="card"
             style={{

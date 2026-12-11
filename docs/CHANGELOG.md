@@ -4,6 +4,32 @@ Các thay đổi đáng chú ý của dự án được ghi tại đây.
 
 Định dạng dựa trên Keep a Changelog; version theo Semantic Versioning khi dự án có release.
 
+## [0.10.2] - 2026-12-10
+
+### Improved (Nâng cấp thuật toán Lô–Đề–3 Càng `heuristics-ensemble-mmr-v1.2.0`)
+- **Đề 3 Càng tích hợp điểm Đề 2 số nền & MMR Diversity (`rankDe3CangCandidates`):** Kết hợp trực tiếp `cangScore` với `weightedScore` của từng số Đề 2 số nền thay vì đồng điểm, kèm MMR phạt trùng càng (`0.62×`) và trùng đuôi (`0.52×`) để Top 2–3 phủ đa dạng cả càng lẫn đuôi.
+- **Factorized Digit Markov (`markov-dynamic.rule.ts`):** Phân rã `de_markov_dynamic` theo chữ số hàng chục × hàng đơn vị (`alpha = 15`) kết hợp trạng thái toàn phần (`alpha = 20`) và momentum 60 kỳ (tăng mật độ mẫu gấp ~10×, loại bỏ thiên lệch số nhỏ `00–14` do tie-break `localeCompare`); nâng Laplace `alpha = 12` cho `lo_markov_dynamic`.
+- **Chống double-counting, phạt mềm Lô Gan & đa dạng cặp đảo (`backtest.engine.ts`):** Giảm hệ số cầu sinh ra tập số giống hệt 100% xuống `0.35×`; phạt mềm Lô gan (`gap >= 15 → 0.75×`, `gap >= 12 → 0.88×`), tách đồng điểm bằng tần suất gần đây + nhịp gap `1–6` kỳ, và MMR nhẹ (`0.78×`) cho cặp số đảo `AB–BA` ở Lô.
+- **Đối chiếu kỳ kế tiếp trực quan (`nextActualDraw`):** `GET /api/v1/heuristics/suggestions?asOfDate=...` tự động trả kèm kết quả thực tế kỳ quay sau để đối chiếu trực tiếp Top 2 Đề, Top 2 Ba càng, Top 3 Lô trên `HeuristicsTab.tsx` (đồng thời cập nhật đúng nhãn `22 quy tắc`).
+
+## [0.10.1] - 2026-12-10
+
+### Added & Improved (Xem gợi ý theo ngày + Nâng cấp Multi-Signal Ensemble & MMR Diversity)
+- **Xem gợi ý theo ngày (`asOfDate`) cho Điện toán 1-2-3 & Thần Tài 4:**
+  - Mở rộng `GET /api/v1/computerized/dt123/suggestions?asOfDate=YYYY-MM-DD` và `GET /api/v1/computerized/tt4/suggestions?asOfDate=YYYY-MM-DD`, chỉ sử dụng dữ liệu `<= asOfDate` (chống data leakage) và trả kèm kết quả thực tế kỳ quay kế tiếp (`nextActualDraw`) để tự động đối chiếu trực quan ngay trên UI (`DienToan123Tab.tsx`, `ThanTai4Tab.tsx`).
+- **Nâng cấp thuật toán gợi ý (`tt4-ensemble-mmr-v1.1.0` & `dt123-ensemble-mmr-v1.1.0`):**
+  - **Multi-Signal Ensemble:** Kết hợp 4 tín hiệu cho từng vị trí chữ số: Markov làm trơn Laplace (`alpha = 20`, `40%`), Momentum 30 kỳ gần nhất (`30%`), Tần suất dài hạn (`15%`) và Gap có giới hạn trần (`15%`), chống overfit khi mẫu ~200 kỳ.
+  - **Bell-Curve Sum & Parity Balance:** Ưu tiên các bộ số có tổng chữ số nằm vùng trung tâm phân phối chuông (Thần Tài 4 quanh `18`, Bộ 3 Điện toán 1-2-3 quanh `13.5`) và cân bằng chẵn/lẻ (`2C/2L`, `1C/3L`, `3C/1L`), loại bỏ hiện tượng tụm cực đoan (như `0303`, `1302`).
+  - **MMR Diversity Reranking:** Chống trùng lặp `first2`/`last2` ở Thần Tài 4 (Top 5 phủ 5 đầu 2 số và 5 đuôi 2 số hoàn toàn khác nhau, tăng xác suất phủ giải bất kỳ của 5 vé từ ~2–4% lên ~9.6%/kỳ) và đa dạng hóa Bộ 2 / Bộ 3 của Điện toán 1-2-3.
+
+## [0.10.0] - 2026-12-10
+
+### Added (Xổ số Thần Tài 4 — THAN_TAI_4)
+- Mở rộng `ComputerizedLotteryModule` hỗ trợ đầy đủ **Xổ số Thần Tài 4 (`0000–9999`)** dùng chung bảng `computerized_draws` (`game_type = 'THAN_TAI_4'`):
+  - **Parser (`xskt-tt4.parser.ts`):** Đồng bộ 30/90/200 kỳ từ `xskt.com.vn/xstt4`, hỗ trợ Backfill tự động theo khoảng ngày (`POST /computerized/tt4/backfill`, CLI `backfill-tt4.ts`) và nhập thủ công (`POST /manual`), bảo toàn leading zero (`0632`, `0044`).
+  - **Factorized 4-Position Analytics & EV Backtest (`tt4-analytics.engine.ts`):** Phân rã 4 vị trí chữ số (`d1..d4`), Top 2 số đầu/cuối, Top 5 bộ 4 số, phân phối tổng 4 số (`0–36`) và Walk-Forward Backtest chấm đủ 5 hạng giải thưởng (`1.220×`, `110×`, `110×`, `10×`, `10×` — EV lý thuyết `50.00%`).
+- Thêm tab **"Thần Tài 4"** (`ThanTai4Tab.tsx`) trên `frontend/` và unit tests (`11/11` test suites, **48/48 tests passed**).
+
 ## [0.9.1] - 2026-12-10
 
 ### Added
