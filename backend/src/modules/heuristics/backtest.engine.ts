@@ -15,7 +15,7 @@ import {
   MARKOV_DYNAMIC_RULES_META,
 } from './rules/markov-dynamic.rule';
 
-export const HEURISTICS_ENGINE_VERSION = 'heuristics-zscore-station-v1.3.0';
+export const HEURISTICS_ENGINE_VERSION = 'heuristics-zscore-station-v1.3.1';
 
 export const ALL_HEURISTIC_RULES: HeuristicRuleMeta[] = [
   ...LO_RULES_META,
@@ -83,6 +83,10 @@ export interface RuleWeightDiagnostic {
 
 export interface AggregatedSuggestions {
   asOfDate: string;
+  startDate: string;
+  endDate: string;
+  windowDrawsCount: number;
+  aggregationMode: 'SINGLE_DAY' | 'MULTI_DAY_DECAY';
   algorithmVersion: string;
   nextStation: StationInfo;
   excludeWeakRules: boolean;
@@ -111,16 +115,36 @@ export interface RuleBacktestMetric {
   statisticallyBetterThanRandom: boolean;
 }
 
+export function computeCurrentDeGapMap(orderedHistory: DrawSnapshotForRules[]): Map<string, number> {
+  const recentWindow = orderedHistory.slice(-120);
+  const gapMap = new Map<string, number>();
+  for (let num = 0; num < 100; num++) {
+    const label = String(num).padStart(2, '0');
+    let gap = recentWindow.length;
+    for (let i = recentWindow.length - 1; i >= 0; i--) {
+      const db = recentWindow[i].results.find((r) => r.prizeCode === 'DB');
+      if (db && db.last2Digits === label) {
+        gap = recentWindow.length - 1 - i;
+        break;
+      }
+    }
+    gapMap.set(label, gap);
+  }
+  return gapMap;
+}
+
 export function rankCandidatesFromSignals(
   signals: RuleSignal[],
   maxItems: number,
   options?: {
     currentGapByNumber?: Map<string, number>;
+    currentDeGapByNumber?: Map<string, number>;
     ruleLiftWeights?: Map<string, number>;
     recentFreqByNumber?: Map<string, number>;
     stationFreqByNumber?: Map<string, number>;
     excludedRuleIds?: Set<string>;
     applyLoGanPenalty?: boolean;
+    applyDeRecencyCooldown?: boolean;
     diversifyReversePairs?: boolean;
   },
 ): RankedCandidate[] {
@@ -136,8 +160,10 @@ export function rankCandidatesFromSignals(
     .map((sig) => {
       const densityWeight = 1 / Math.sqrt(sig.candidates.length);
       const liftWeight = options?.ruleLiftWeights?.get(sig.ruleId) ?? 1.0;
+      // Giảm nhẹ cầu Markov Đề đơn lẻ (0.80x) để không lấn át 2 cầu Chạm/Tổng đồng thuận
+      const markovDamper = sig.ruleId === 'de_markov_dynamic' ? 0.8 : 1.0;
       const signature = [...sig.candidates].sort().join(',');
-      return { sig, baseContribution: densityWeight * liftWeight, signature };
+      return { sig, baseContribution: densityWeight * liftWeight * markovDamper, signature };
     })
     .sort((a, b) => b.baseContribution - a.baseContribution);
 
@@ -177,18 +203,32 @@ export function rankCandidatesFromSignals(
   const scoredPool = Array.from(map.entries())
     .map(([num, entry]) => {
       const gap = options?.currentGapByNumber?.get(num) ?? null;
-      let adjustedScore = entry.score;
+      const deGap = options?.currentDeGapByNumber?.get(num) ?? null;
+      // Thưởng đồng thuận đa cầu: ưu tiên rõ rệt số được 2-3 cầu cùng gọi
+      let adjustedScore = entry.score * (1 + 0.18 * (entry.rules.size - 1));
+
+      // Không cộng Self-Momentum cho con Đề vừa nổ ngay kỳ endDate (deGap === 0)
+      const isJustHitDe = Boolean(options?.applyDeRecencyCooldown && deGap === 0);
 
       // Tie-breaker thống kê theo tần suất toàn cục gần đây (thay vì ưu tiên số nhỏ 00..09)
-      if (options?.recentFreqByNumber && maxFreq > 0) {
+      if (!isJustHitDe && options?.recentFreqByNumber && maxFreq > 0) {
         const normFreq = (options.recentFreqByNumber.get(num) ?? 0) / maxFreq;
         adjustedScore += 0.025 * normFreq;
       }
 
       // Tín hiệu Station-Aware Momentum (tần suất của đúng Đài mở thưởng kỳ kế tiếp)
-      if (options?.stationFreqByNumber && maxStationFreq > 0) {
+      if (!isJustHitDe && options?.stationFreqByNumber && maxStationFreq > 0) {
         const normStation = (options.stationFreqByNumber.get(num) ?? 0) / maxStationFreq;
         adjustedScore += 0.04 * normStation;
+      }
+
+      // Đề Recency Cooldown: xác suất Đề bệt 2 ngày liên tiếp chỉ ~1% -> phạt mạnh gap=0 (0.35x) & gap 1..3 (0.70x)
+      if (options?.applyDeRecencyCooldown && deGap !== null) {
+        if (deGap === 0) {
+          adjustedScore *= 0.35;
+        } else if (deGap >= 1 && deGap <= 3) {
+          adjustedScore *= 0.7;
+        }
       }
 
       // Phạt mềm Lô gan sâu & thưởng nhẹ nhịp gap cân bằng (1..6 kỳ)
@@ -431,6 +471,8 @@ export function buildAggregatedSuggestions(
     ...markovSignals.filter((s) => s.category === 'DE'),
   ];
 
+  const currentDeGapMap = computeCurrentDeGapMap(orderedHistory);
+
   const rankedLo = rankCandidatesFromSignals(loSignals, 12, {
     currentGapByNumber: options?.currentLoGapMap,
     ruleLiftWeights: options?.ruleLiftWeights,
@@ -441,10 +483,12 @@ export function buildAggregatedSuggestions(
     diversifyReversePairs: true,
   });
   const rankedDe = rankCandidatesFromSignals(deSignals, 12, {
+    currentDeGapByNumber: currentDeGapMap,
     ruleLiftWeights: options?.ruleLiftWeights,
     excludedRuleIds: options?.excludedRuleIds,
     recentFreqByNumber: options?.recentDeFreqMap,
     stationFreqByNumber: stationMaps.stationDeFreqMap,
+    applyDeRecencyCooldown: true,
   });
 
   // Top 6 ứng viên Đề 2 số có Weighted Score cao nhất làm nền để ghép 4 phương pháp Đề 3 càng
@@ -478,6 +522,375 @@ export function buildAggregatedSuggestions(
 
   return {
     asOfDate: latest.drawDate,
+    startDate: latest.drawDate,
+    endDate: latest.drawDate,
+    windowDrawsCount: 1,
+    aggregationMode: 'SINGLE_DAY',
+    algorithmVersion: HEURISTICS_ENGINE_VERSION,
+    nextStation,
+    excludeWeakRules: Boolean(options?.excludeWeakRules),
+    loSuggestions: rankedLo.map((item) => ({
+      ...item,
+      activeDaysCount: 1,
+      windowHits: latest.results.filter((r) => r.last2Digits === item.number).length,
+    })),
+    deSuggestions: rankedDe.map((item) => ({
+      ...item,
+      activeDaysCount: 1,
+      windowHits: latest.results.some((r) => r.prizeCode === 'DB' && r.last2Digits === item.number) ? 1 : 0,
+    })),
+    de3CangSuggestions: rankedDe3Cang.map((item) => ({
+      ...item,
+      activeDaysCount: 1,
+      windowHits: latest.results.some((r) => r.prizeCode === 'DB' && r.last3Digits === item.number) ? 1 : 0,
+    })),
+    cangDigitConfluence,
+    activeSignals: [...loSignals, ...deSignals, ...de3CangSignals],
+    ruleDiagnostics: options?.ruleDiagnostics ?? [],
+    disclaimer:
+      'CHỈ PHỤC VỤ THAM KHẢO & NGHIÊN CỨU LOCAL (ADR-012): Xếp hạng theo Dual-Window Z-Score Shrinkage (365d + 60d) + Station-Aware Momentum + Factorized Markov & MMR Diversity (v1.3.0). Kết quả xổ số thực tế là ngẫu nhiên; không sử dụng cho mục đích cá cược.',
+  };
+}
+
+/**
+ * Tổng hợp gợi ý đa ngày trong khoảng [startDate .. endDate] sử dụng:
+ * - Time-Decayed Multi-Day Rule Confluence: w_time(d) = exp(-(ln 2 / H) * d), H = max(3, W/2)
+ * - Post-Hit Cooldown: nếu tín hiệu ngày t < endDate đã nổ trong (t .. endDate], giảm trọng số 0.35x
+ * - Không look-ahead bias: mỗi kỳ t chỉ dùng dữ liệu <= t.
+ * Khi khoảng chỉ có 1 kỳ (startDate === endDate), ủy quyền thẳng cho buildAggregatedSuggestions.
+ */
+export function buildRangeAggregatedSuggestions(
+  orderedHistory: DrawSnapshotForRules[],
+  range: { startDate: string; endDate: string },
+  options?: {
+    currentLoGapMap?: Map<string, number>;
+    ruleLiftWeights?: Map<string, number>;
+    excludedRuleIds?: Set<string>;
+    ruleDiagnostics?: RuleWeightDiagnostic[];
+    excludeWeakRules?: boolean;
+    recentLoFreqMap?: Map<string, number>;
+    recentDeFreqMap?: Map<string, number>;
+    stationLoFreqMap?: Map<string, number>;
+    stationDeFreqMap?: Map<string, number>;
+  },
+): AggregatedSuggestions {
+  if (orderedHistory.length === 0) {
+    throw new Error('Không có dữ liệu kỳ quay để tổng hợp tín hiệu tham khảo.');
+  }
+
+  const windowIndices: number[] = [];
+  for (let i = 0; i < orderedHistory.length; i++) {
+    const dt = orderedHistory[i].drawDate;
+    if (dt >= range.startDate && dt <= range.endDate) {
+      windowIndices.push(i);
+    }
+  }
+
+  if (windowIndices.length === 0) {
+    throw new Error(
+      `Không tìm thấy kỳ quay nào trong khoảng ${range.startDate} → ${range.endDate}.`,
+    );
+  }
+
+  const endIdx = windowIndices[windowIndices.length - 1];
+  const slicedToEnd = orderedHistory.slice(0, endIdx + 1);
+
+  // Chế độ 1 ngày (mặc định): giữ nguyên 100% logic SINGLE_DAY
+  if (windowIndices.length === 1) {
+    return buildAggregatedSuggestions(slicedToEnd, options);
+  }
+
+  const startDrawDate = orderedHistory[windowIndices[0]].drawDate;
+  const endDrawDate = orderedHistory[endIdx].drawDate;
+  const windowDrawsCount = windowIndices.length;
+  const halfLife = Math.max(3, windowDrawsCount / 2);
+  const lambda = Math.LN2 / halfLife;
+
+  const nextStation = getNextDrawStation(endDrawDate);
+  const stationMaps =
+    options?.stationLoFreqMap && options?.stationDeFreqMap
+      ? {
+          stationLoFreqMap: options.stationLoFreqMap,
+          stationDeFreqMap: options.stationDeFreqMap,
+        }
+      : computeStationMomentumMaps(slicedToEnd, nextStation.code);
+
+  // Pre-extract kết quả các kỳ trong khung để tính Post-Hit Cooldown & windowHits nhanh O(1)
+  const windowLoSets = new Map<number, Set<string>>();
+  const windowDeVals = new Map<number, string | null>();
+  const windowDe3Vals = new Map<number, string | null>();
+  const loWindowHitCounts = new Map<string, number>();
+  const deWindowHitCounts = new Map<string, number>();
+  const de3WindowHitCounts = new Map<string, number>();
+
+  for (const idx of windowIndices) {
+    const d = orderedHistory[idx];
+    const loSet = new Set(d.results.map((r) => r.last2Digits));
+    windowLoSets.set(idx, loSet);
+    for (const num of loSet) {
+      loWindowHitCounts.set(num, (loWindowHitCounts.get(num) ?? 0) + 1);
+    }
+    const db = d.results.find((r) => r.prizeCode === 'DB');
+    const de2 = db?.last2Digits ?? null;
+    const de3 = db?.last3Digits ?? null;
+    windowDeVals.set(idx, de2);
+    windowDe3Vals.set(idx, de3);
+    if (de2) deWindowHitCounts.set(de2, (deWindowHitCounts.get(de2) ?? 0) + 1);
+    if (de3) de3WindowHitCounts.set(de3, (de3WindowHitCounts.get(de3) ?? 0) + 1);
+  }
+
+  interface MultiDayAcc {
+    rules: Set<string>;
+    activeDays: Set<string>;
+    score: number;
+  }
+
+  const loAcc = new Map<string, MultiDayAcc>();
+  const deAcc = new Map<string, MultiDayAcc>();
+  let totalTimeWeight = 0;
+  let latestActiveSignals: RuleSignal[] = [];
+
+  const accumulateCategorySignals = (
+    category: 'LO' | 'DE',
+    signals: RuleSignal[],
+    drawIdx: number,
+    drawDate: string,
+    timeWeight: number,
+    accMap: Map<string, MultiDayAcc>,
+  ) => {
+    const triggeredAll = signals.filter((s) => s.triggered && s.candidates.length > 0);
+    const filtered = options?.excludedRuleIds?.size
+      ? triggeredAll.filter((s) => !options.excludedRuleIds!.has(s.ruleId))
+      : triggeredAll;
+    const usable = filtered.length > 0 ? filtered : triggeredAll;
+
+    const prepared = usable
+      .map((sig) => {
+        const densityWeight = 1 / Math.sqrt(sig.candidates.length);
+        const liftWeight = options?.ruleLiftWeights?.get(sig.ruleId) ?? 1.0;
+        const markovDamper = sig.ruleId === 'de_markov_dynamic' ? 0.8 : 1.0;
+        const signature = [...sig.candidates].sort().join(',');
+        return { sig, baseContribution: densityWeight * liftWeight * markovDamper, signature };
+      })
+      .sort((a, b) => b.baseContribution - a.baseContribution);
+
+    const seenSig = new Set<string>();
+    const daySeenRuleNum = new Set<string>();
+
+    for (const { sig, baseContribution, signature } of prepared) {
+      const dupFactor = seenSig.has(signature) ? 0.35 : 1.0;
+      seenSig.add(signature);
+      const dayContrib = baseContribution * dupFactor * timeWeight;
+
+      for (const num of sig.candidates) {
+        const rnKey = `${sig.ruleId}:${num}`;
+        if (daySeenRuleNum.has(rnKey)) continue;
+        daySeenRuleNum.add(rnKey);
+
+        // Post-Hit Cooldown: nếu số này đã nổ sau ngày drawIdx trong khung (drawIdx .. endIdx], giảm 0.35x
+        let hitAfter = false;
+        if (drawIdx < endIdx) {
+          for (const laterIdx of windowIndices) {
+            if (laterIdx <= drawIdx) continue;
+            if (category === 'LO') {
+              if (windowLoSets.get(laterIdx)?.has(num)) {
+                hitAfter = true;
+                break;
+              }
+            } else if (windowDeVals.get(laterIdx) === num) {
+              hitAfter = true;
+              break;
+            }
+          }
+        }
+        const cooldownFactor = hitAfter ? 0.35 : 1.0;
+
+        if (!accMap.has(num)) {
+          accMap.set(num, { rules: new Set(), activeDays: new Set(), score: 0 });
+        }
+        const entry = accMap.get(num)!;
+        entry.rules.add(sig.ruleId);
+        entry.activeDays.add(drawDate);
+        entry.score += dayContrib * cooldownFactor;
+      }
+    }
+  };
+
+  for (let wPos = 0; wPos < windowIndices.length; wPos++) {
+    const idx = windowIndices[wPos];
+    const dist = windowIndices.length - 1 - wPos; // 0 tại endDate
+    const timeWeight = Math.exp(-lambda * dist);
+    totalTimeWeight += timeWeight;
+
+    const histUpToIdx = orderedHistory.slice(0, idx + 1);
+    const recentWin = histUpToIdx.slice(-8);
+    const markovSigs = evaluateMarkovDynamicRules(histUpToIdx);
+    const loSigs = [...evaluateLoRules(recentWin), ...markovSigs.filter((s) => s.category === 'LO')];
+    const deSigs = [...evaluateDeRules(recentWin), ...markovSigs.filter((s) => s.category === 'DE')];
+
+    const dt = orderedHistory[idx].drawDate;
+    accumulateCategorySignals('LO', loSigs, idx, dt, timeWeight, loAcc);
+    accumulateCategorySignals('DE', deSigs, idx, dt, timeWeight, deAcc);
+
+    if (idx === endIdx) {
+      latestActiveSignals = [...loSigs, ...deSigs];
+    }
+  }
+
+  const finalizeMultiDayRanking = (
+    accMap: Map<string, MultiDayAcc>,
+    maxItems: number,
+    params: {
+      gapMap?: Map<string, number>;
+      deGapMap?: Map<string, number>;
+      recentFreqMap?: Map<string, number>;
+      stationFreqMap?: Map<string, number>;
+      windowHitCounts: Map<string, number>;
+      applyLoGanPenalty?: boolean;
+      applyDeRecencyCooldown?: boolean;
+      diversifyReversePairs?: boolean;
+    },
+  ): RankedCandidate[] => {
+    let maxFreq = 0;
+    if (params.recentFreqMap) {
+      for (const v of params.recentFreqMap.values()) if (v > maxFreq) maxFreq = v;
+    }
+    let maxStation = 0;
+    if (params.stationFreqMap) {
+      for (const v of params.stationFreqMap.values()) if (v > maxStation) maxStation = v;
+    }
+
+    const normDivisor = Math.max(1, totalTimeWeight * 0.45);
+    const pool: RankedCandidate[] = Array.from(accMap.entries())
+      .map(([num, entry]) => {
+        const gap = params.gapMap?.get(num) ?? null;
+        const deGap = params.deGapMap?.get(num) ?? null;
+        const isJustHitDe = Boolean(params.applyDeRecencyCooldown && deGap === 0);
+
+        // Chuẩn hóa điểm theo tổng trọng số thời gian + thưởng độ bền nhiều ngày & đồng thuận đa cầu
+        let score =
+          (entry.score / normDivisor) *
+          (1 + 0.12 * Math.log1p(entry.activeDays.size)) *
+          (1 + 0.12 * Math.min(4, entry.rules.size - 1));
+
+        if (!isJustHitDe && params.recentFreqMap && maxFreq > 0) {
+          score += 0.025 * ((params.recentFreqMap.get(num) ?? 0) / maxFreq);
+        }
+        if (!isJustHitDe && params.stationFreqMap && maxStation > 0) {
+          score += 0.04 * ((params.stationFreqMap.get(num) ?? 0) / maxStation);
+        }
+        if (params.applyDeRecencyCooldown && deGap !== null) {
+          if (deGap === 0) score *= 0.35;
+          else if (deGap >= 1 && deGap <= 3) score *= 0.7;
+        }
+        if (params.applyLoGanPenalty && gap !== null) {
+          if (gap >= 15) score *= 0.75;
+          else if (gap >= 12) score *= 0.88;
+          else if (gap >= 1 && gap <= 6) score += 0.015;
+        }
+
+        return {
+          number: num,
+          confluenceCount: entry.rules.size,
+          weightedScore: Number(score.toFixed(4)),
+          matchedRules: Array.from(entry.rules),
+          currentGapDraws: gap,
+          isLoGanWarning: gap !== null ? gap >= 12 : undefined,
+          activeDaysCount: entry.activeDays.size,
+          windowHits: params.windowHitCounts.get(num) ?? 0,
+        };
+      })
+      .sort(
+        (a, b) =>
+          b.weightedScore - a.weightedScore ||
+          (b.activeDaysCount ?? 0) - (a.activeDaysCount ?? 0) ||
+          b.confluenceCount - a.confluenceCount ||
+          a.number.localeCompare(b.number),
+      );
+
+    if (!params.diversifyReversePairs || pool.length <= 1) {
+      return pool.slice(0, maxItems);
+    }
+
+    const selected: RankedCandidate[] = [];
+    const remaining = [...pool];
+    while (selected.length < maxItems && remaining.length > 0) {
+      let bestIdx = 0;
+      let bestEff = -1;
+      for (let i = 0; i < remaining.length; i++) {
+        const cand = remaining[i];
+        const rev = cand.number.length === 2 ? `${cand.number[1]}${cand.number[0]}` : cand.number;
+        const hasRev = rev !== cand.number && selected.some((s) => s.number === rev);
+        const eff = cand.weightedScore * (hasRev ? 0.78 : 1.0);
+        if (eff > bestEff) {
+          bestEff = eff;
+          bestIdx = i;
+        }
+      }
+      selected.push(remaining.splice(bestIdx, 1)[0]);
+    }
+    return selected;
+  };
+
+  const rankedLo = finalizeMultiDayRanking(loAcc, 12, {
+    gapMap: options?.currentLoGapMap,
+    recentFreqMap: options?.recentLoFreqMap,
+    stationFreqMap: stationMaps.stationLoFreqMap,
+    windowHitCounts: loWindowHitCounts,
+    applyLoGanPenalty: true,
+    diversifyReversePairs: true,
+  });
+
+  const currentDeGapMap = computeCurrentDeGapMap(slicedToEnd);
+
+  const rankedDe = finalizeMultiDayRanking(deAcc, 12, {
+    deGapMap: currentDeGapMap,
+    recentFreqMap: options?.recentDeFreqMap,
+    stationFreqMap: stationMaps.stationDeFreqMap,
+    windowHitCounts: deWindowHitCounts,
+    applyDeRecencyCooldown: true,
+  });
+
+  // Ghép Đề 3 càng từ Top 6 Đề đa ngày + 4 phương pháp ghép càng tại kỳ endDate
+  const latestDraw = orderedHistory[endIdx];
+  const topDeFor3Cang = rankedDe.slice(0, 6).map((d) => d.number);
+  const de3CangSignals = evaluateDe3CangRules(latestDraw, topDeFor3Cang);
+
+  const cangMap = new Map<string, Set<string>>();
+  for (const sig of de3CangSignals) {
+    if (options?.excludedRuleIds?.has(sig.ruleId)) continue;
+    for (const d of sig.cangDigits ?? []) {
+      if (!cangMap.has(d)) cangMap.set(d, new Set());
+      cangMap.get(d)!.add(sig.ruleId);
+    }
+  }
+  const cangDigitConfluence = Array.from(cangMap.entries())
+    .map(([digit, rules]) => ({
+      digit,
+      count: rules.size,
+      matchedRules: Array.from(rules),
+    }))
+    .sort((a, b) => b.count - a.count || a.digit.localeCompare(b.digit));
+
+  const deActiveDaysMap = new Map(rankedDe.map((d) => [d.number, d.activeDaysCount ?? 1]));
+  const rankedDe3Cang = rankDe3CangCandidates(
+    de3CangSignals,
+    rankedDe,
+    18,
+    options?.ruleLiftWeights,
+    options?.excludedRuleIds,
+  ).map((item) => ({
+    ...item,
+    activeDaysCount: deActiveDaysMap.get(item.number.slice(-2)) ?? 1,
+    windowHits: de3WindowHitCounts.get(item.number) ?? 0,
+  }));
+
+  return {
+    asOfDate: endDrawDate,
+    startDate: startDrawDate,
+    endDate: endDrawDate,
+    windowDrawsCount,
+    aggregationMode: 'MULTI_DAY_DECAY',
     algorithmVersion: HEURISTICS_ENGINE_VERSION,
     nextStation,
     excludeWeakRules: Boolean(options?.excludeWeakRules),
@@ -485,10 +898,9 @@ export function buildAggregatedSuggestions(
     deSuggestions: rankedDe,
     de3CangSuggestions: rankedDe3Cang,
     cangDigitConfluence,
-    activeSignals: [...loSignals, ...deSignals, ...de3CangSignals],
+    activeSignals: [...latestActiveSignals, ...de3CangSignals],
     ruleDiagnostics: options?.ruleDiagnostics ?? [],
-    disclaimer:
-      'CHỈ PHỤC VỤ THAM KHẢO & NGHIÊN CỨU LOCAL (ADR-012): Xếp hạng theo Dual-Window Z-Score Shrinkage (365d + 60d) + Station-Aware Momentum + Factorized Markov & MMR Diversity (v1.3.0). Kết quả xổ số thực tế là ngẫu nhiên; không sử dụng cho mục đích cá cược.',
+    disclaimer: `CHỈ PHỤC VỤ THAM KHẢO & NGHIÊN CỨU LOCAL (ADR-012): Tổng hợp đa ngày ${startDrawDate} → ${endDrawDate} (${windowDrawsCount} kỳ) bằng Time-Decayed Multi-Day Confluence + Post-Hit Cooldown + Dual-Window Z-Score & MMR Diversity. Kết quả xổ số thực tế là ngẫu nhiên; không sử dụng cho mục đích cá cược.`,
   };
 }
 

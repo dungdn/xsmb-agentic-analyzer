@@ -40,6 +40,10 @@ export interface RankedCandidate {
   matchedRules: string[];
   currentGapDraws?: number | null;
   isLoGanWarning?: boolean;
+  /** Số kỳ trong khung [startDate..endDate] mà số này được các cầu gợi ý */
+  activeDaysCount?: number;
+  /** Số lần số này đã về thực tế trong chính khung [startDate..endDate] */
+  windowHits?: number;
 }
 
 export function getReversePair(twoDigits: string): string[] {

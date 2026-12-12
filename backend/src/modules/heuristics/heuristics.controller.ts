@@ -16,16 +16,24 @@ export class HeuristicsController {
   @Get('suggestions')
   @ApiOperation({
     summary:
-      'Tổng hợp bộ số tham khảo Lô, Đề 2 số, Đề 3 càng tại ngày asOfDate (mặc định kỳ mới nhất)',
+      'Tổng hợp bộ số tham khảo Lô, Đề 2 số, Đề 3 càng theo 1 ngày (startDate = endDate) hoặc dải nhiều ngày (7/14/21 ngày)',
   })
-  @ApiQuery({ name: 'asOfDate', required: false, example: '2026-12-04' })
+  @ApiQuery({ name: 'asOfDate', required: false, example: '2026-12-09' })
+  @ApiQuery({ name: 'startDate', required: false, example: '2026-12-03' })
+  @ApiQuery({ name: 'endDate', required: false, example: '2026-12-09' })
   @ApiQuery({ name: 'excludeWeakRules', required: false, example: 'false' })
   getSuggestions(
     @Query('asOfDate') asOfDate?: string,
+    @Query('startDate') startDate?: string,
+    @Query('endDate') endDate?: string,
     @Query('excludeWeakRules') excludeWeakRules?: string,
   ) {
     const parsedExclude = excludeWeakRules === 'true' || excludeWeakRules === '1';
-    return this.heuristicsService.getSuggestions(asOfDate, { excludeWeakRules: parsedExclude });
+    return this.heuristicsService.getSuggestions(asOfDate, {
+      startDate,
+      endDate,
+      excludeWeakRules: parsedExclude,
+    });
   }
 
   @Post('backtest')
@@ -57,10 +65,22 @@ export class HeuristicsController {
 
   @Post('journal/snapshot')
   @ApiOperation({
-    summary: 'Chốt snapshot gợi ý hôm nay (Top 2 Đề, Top 2 Ba càng, Top 3 Lô) vào Forward-Testing Journal',
+    summary: 'Chốt snapshot gợi ý (Top 2 Đề, Top 2 Ba càng, Top 3 Lô) vào Forward-Testing Journal',
   })
-  createSnapshot(@Body() body?: { asOfDate?: string }) {
-    return this.heuristicsService.createJournalSnapshot(body?.asOfDate);
+  createSnapshot(
+    @Body()
+    body?: {
+      asOfDate?: string;
+      startDate?: string;
+      endDate?: string;
+      excludeWeakRules?: boolean;
+    },
+  ) {
+    return this.heuristicsService.createJournalSnapshot(body?.asOfDate, {
+      startDate: body?.startDate,
+      endDate: body?.endDate,
+      excludeWeakRules: body?.excludeWeakRules,
+    });
   }
 
   @Post('journal/reconcile')

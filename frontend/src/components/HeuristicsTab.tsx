@@ -40,8 +40,19 @@ function formatRuleNames(ruleIds: string[]): string {
   return ruleIds.map((id) => RULE_LABELS[id] ?? id).join(', ');
 }
 
+function shiftIsoDate(isoDate: string, deltaDays: number): string {
+  const dt = new Date(`${isoDate}T00:00:00.000Z`);
+  if (Number.isNaN(dt.getTime())) return isoDate;
+  dt.setUTCDate(dt.getUTCDate() + deltaDays);
+  return dt.toISOString().slice(0, 10);
+}
+
+type RangePreset = '1' | '7' | '14' | '21' | 'custom';
+
 export function HeuristicsTab() {
-  const [asOfDate, setAsOfDate] = useState('2026-12-09');
+  const [startDate, setStartDate] = useState('2026-12-09');
+  const [endDate, setEndDate] = useState('2026-12-09');
+  const [rangePreset, setRangePreset] = useState<RangePreset>('1');
   const [excludeWeakRules, setExcludeWeakRules] = useState(false);
   const [suggestions, setSuggestions] = useState<any>(null);
   const [sugLoading, setSugLoading] = useState(false);
@@ -75,7 +86,11 @@ export function HeuristicsTab() {
     setJournalBusy(true);
     setJournalMsg(null);
     try {
-      const saved = await api.createJournalSnapshot(asOfDate);
+      const saved = await api.createJournalSnapshot({
+        startDate,
+        endDate,
+        excludeWeakRules,
+      });
       setJournalMsg(
         saved.status === 'evaluated'
           ? `Đã lưu & tự động đối soát snapshot ngày ${saved.asOfDate} với kỳ ${saved.evaluatedDrawDate}!`
@@ -105,13 +120,26 @@ export function HeuristicsTab() {
     }
   }
 
-  async function loadSuggestions(dateArg?: string, excludeArg = excludeWeakRules) {
+  async function loadSuggestions(
+    startArg?: string,
+    endArg?: string,
+    excludeArg = excludeWeakRules,
+  ) {
     setSugLoading(true);
     setSugErr(null);
     try {
-      const res = await api.getHeuristicSuggestions(dateArg || undefined, excludeArg);
+      const res = await api.getHeuristicSuggestions({
+        startDate: startArg || undefined,
+        endDate: endArg || undefined,
+        excludeWeakRules: excludeArg,
+      });
       setSuggestions(res);
-      if (res.asOfDate) setAsOfDate(res.asOfDate);
+      if (res.startDate) setStartDate(res.startDate);
+      if (res.endDate) setEndDate(res.endDate);
+      else if (res.asOfDate) {
+        setStartDate(res.asOfDate);
+        setEndDate(res.asOfDate);
+      }
     } catch (err) {
       setSugErr(err instanceof Error ? err.message : String(err));
     } finally {
@@ -119,8 +147,24 @@ export function HeuristicsTab() {
     }
   }
 
+  function applyRangePreset(preset: Exclude<RangePreset, 'custom'>) {
+    const days = Number(preset);
+    const nextStart = shiftIsoDate(endDate, -(days - 1));
+    setRangePreset(preset);
+    setStartDate(nextStart);
+    loadSuggestions(nextStart, endDate, excludeWeakRules);
+  }
+
+  function handleEndDateChange(nextEnd: string) {
+    setEndDate(nextEnd);
+    if (rangePreset !== 'custom') {
+      const days = Number(rangePreset);
+      setStartDate(shiftIsoDate(nextEnd, -(days - 1)));
+    }
+  }
+
   useEffect(() => {
-    loadSuggestions(undefined, false);
+    loadSuggestions(undefined, undefined, false);
     loadJournal();
   }, []);
 
@@ -129,7 +173,7 @@ export function HeuristicsTab() {
     setEnsErr(null);
     try {
       const res = await api.runEnsembleBacktest({
-        toDate: asOfDate || undefined,
+        toDate: endDate || undefined,
         evalDraws: ensDraws,
         excludeWeakRules: ensExcludeWeak,
       });
@@ -169,11 +213,63 @@ export function HeuristicsTab() {
 
       <div className="card" style={{ marginBottom: 16 }}>
         <h2>1. Tổng hợp số tham khảo theo ngày quay (Rule Confluence)</h2>
-        <div className="form-row">
+        <div className="form-row" style={{ marginBottom: 8 }}>
           <div className="field">
-            <label>Tính từ dữ liệu kỳ quay (asOfDate)</label>
-            <input type="date" value={asOfDate} onChange={(e) => setAsOfDate(e.target.value)} />
+            <label>Từ ngày (start_date)</label>
+            <input
+              type="date"
+              value={startDate}
+              max={endDate}
+              onChange={(e) => {
+                setStartDate(e.target.value);
+                setRangePreset('custom');
+              }}
+            />
           </div>
+          <div className="field">
+            <label>Đến ngày (end_date)</label>
+            <input
+              type="date"
+              value={endDate}
+              onChange={(e) => handleEndDateChange(e.target.value)}
+            />
+          </div>
+          <div className="field">
+            <label>Chọn nhanh khoảng ngày</label>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {(
+                [
+                  { id: '1', label: '1 ngày (Mặc định)' },
+                  { id: '7', label: '7 ngày' },
+                  { id: '14', label: '14 ngày' },
+                  { id: '21', label: '21 ngày' },
+                ] as Array<{ id: Exclude<RangePreset, 'custom'>; label: string }>
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  className="btn"
+                  style={{
+                    padding: '6px 10px',
+                    fontSize: '0.82rem',
+                    background:
+                      rangePreset === opt.id ? 'rgba(56, 189, 248, 0.25)' : 'rgba(30, 41, 59, 0.7)',
+                    border:
+                      rangePreset === opt.id
+                        ? '1px solid #38bdf8'
+                        : '1px solid rgba(148, 163, 184, 0.35)',
+                    color: rangePreset === opt.id ? '#7dd3fc' : '#cbd5e1',
+                  }}
+                  onClick={() => applyRangePreset(opt.id)}
+                  disabled={sugLoading}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+        <div className="form-row">
           <label
             style={{
               display: 'flex',
@@ -191,14 +287,14 @@ export function HeuristicsTab() {
               onChange={(e) => {
                 const next = e.target.checked;
                 setExcludeWeakRules(next);
-                loadSuggestions(asOfDate, next);
+                loadSuggestions(startDate, endDate, next);
               }}
             />
             Tự động lọc cầu đang âm (Z &lt; -1.0)
           </label>
           <button
             className="btn"
-            onClick={() => loadSuggestions(asOfDate, excludeWeakRules)}
+            onClick={() => loadSuggestions(startDate, endDate, excludeWeakRules)}
             disabled={sugLoading}
           >
             {sugLoading ? 'Đang tổng hợp...' : 'Tổng hợp gợi ý tham khảo'}
@@ -235,7 +331,11 @@ export function HeuristicsTab() {
                     }}
                   >
                     <h3 style={{ margin: 0 }}>
-                      Thống kê nhanh — Bộ số tham khảo nổi bật ({suggestions.asOfDate})
+                      Thống kê nhanh — Bộ số tham khảo nổi bật (
+                      {suggestions.aggregationMode === 'MULTI_DAY_DECAY'
+                        ? `${suggestions.startDate} → ${suggestions.endDate} • ${suggestions.windowDrawsCount} kỳ`
+                        : `${suggestions.endDate ?? suggestions.asOfDate} • 1 kỳ`}
+                      )
                     </h3>
                     <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                       {suggestions.nextStation && (
@@ -296,7 +396,11 @@ export function HeuristicsTab() {
                           {bestDe
                             .map(
                               (i: any) =>
-                                `${i.number} (Score ${i.weightedScore?.toFixed(2) ?? '-'} • ${i.confluenceCount} cầu: ${i.matchedRules.join(', ')})`,
+                                `${i.number} (Score ${i.weightedScore?.toFixed(2) ?? '-'} • ${i.confluenceCount} cầu${
+                                  suggestions.aggregationMode === 'MULTI_DAY_DECAY'
+                                    ? ` • ${i.activeDaysCount ?? 1}/${suggestions.windowDrawsCount} kỳ, về ${i.windowHits ?? 0} lần`
+                                    : ''
+                                }: ${i.matchedRules.join(', ')})`,
                             )
                             .join(' • ')}
                         </td>
@@ -366,7 +470,11 @@ export function HeuristicsTab() {
                           {bestLo
                             .map(
                               (i: any) =>
-                                `${i.number} (Score ${i.weightedScore?.toFixed(2) ?? '-'} • ${i.confluenceCount} cầu, chưa về ${i.currentGapDraws ?? '?'} kỳ)`,
+                                `${i.number} (Score ${i.weightedScore?.toFixed(2) ?? '-'} • ${i.confluenceCount} cầu${
+                                  suggestions.aggregationMode === 'MULTI_DAY_DECAY'
+                                    ? ` • ${i.activeDaysCount ?? 1}/${suggestions.windowDrawsCount} kỳ, về ${i.windowHits ?? 0} lần`
+                                    : ''
+                                }, chưa về ${i.currentGapDraws ?? '?'} kỳ)`,
                             )
                             .join(' • ')}
                         </td>

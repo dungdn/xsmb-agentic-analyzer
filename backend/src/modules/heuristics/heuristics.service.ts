@@ -7,7 +7,7 @@ import { ResultsService } from '../results/results.service';
 import { formatUtcDate, toUtcDate } from '../sources/sources.service';
 import {
   ALL_HEURISTIC_RULES,
-  buildAggregatedSuggestions,
+  buildRangeAggregatedSuggestions,
   computeDualWindowZScoreWeights,
   HEURISTICS_ENGINE_VERSION,
   runEnsembleTopKBacktest,
@@ -57,20 +57,45 @@ export class HeuristicsService {
     };
   }
 
-  async getSuggestions(asOfDate?: string, options?: { excludeWeakRules?: boolean }) {
+  async getSuggestions(
+    asOfDate?: string,
+    options?: { startDate?: string; endDate?: string; excludeWeakRules?: boolean },
+  ) {
     this.assertEnabled();
-    if (asOfDate && !DrawDateSchema.safeParse(asOfDate).success) {
-      throw new BadRequestException('asOfDate phải đúng định dạng YYYY-MM-DD');
+    const resolvedEndDate = options?.endDate ?? asOfDate;
+    const resolvedStartDate = options?.startDate ?? resolvedEndDate;
+
+    if (resolvedEndDate && !DrawDateSchema.safeParse(resolvedEndDate).success) {
+      throw new BadRequestException('endDate / asOfDate phải đúng định dạng YYYY-MM-DD');
     }
+    if (resolvedStartDate && !DrawDateSchema.safeParse(resolvedStartDate).success) {
+      throw new BadRequestException('startDate phải đúng định dạng YYYY-MM-DD');
+    }
+    if (resolvedStartDate && resolvedEndDate) {
+      if (resolvedStartDate > resolvedEndDate) {
+        throw new BadRequestException('startDate không được lớn hơn endDate');
+      }
+      const diffDays =
+        Math.round(
+          (toUtcDate(resolvedEndDate).getTime() - toUtcDate(resolvedStartDate).getTime()) /
+            (24 * 3600 * 1000),
+        ) + 1;
+      if (diffDays > 60) {
+        throw new BadRequestException(
+          'Khoảng ngày tổng hợp gợi ý tối đa 60 ngày để đảm bảo hiệu năng và độ sát nhịp cầu.',
+        );
+      }
+    }
+
     const excludeWeakRules = options?.excludeWeakRules ?? false;
 
-    // Lấy tối đa 1.500 kỳ gần nhất tính đến asOfDate:
+    // Lấy tối đa 1.500 kỳ gần nhất tính đến endDate:
     // - Toàn bộ cửa sổ phục vụ Bạc Nhớ Động Markov (không rò rỉ tương lai)
-    // - 365 kỳ gần nhất tính Rolling Out-of-Sample Lift Weight cho từng cầu
+    // - 365 kỳ gần nhất tính Dual-Window Z-Score Weight cho từng cầu
     // - 40 kỳ gần nhất tính Lô gan
     const draws = await this.prisma.draw.findMany({
       where: {
-        ...(asOfDate ? { drawDate: { lte: toUtcDate(asOfDate) } } : {}),
+        ...(resolvedEndDate ? { drawDate: { lte: toUtcDate(resolvedEndDate) } } : {}),
         status: { in: ['verified', 'corrected'] },
       },
       orderBy: { drawDate: 'desc' },
@@ -146,15 +171,23 @@ export class HeuristicsService {
       excludeWeakRules,
     });
 
-    const suggestions = buildAggregatedSuggestions(orderedAsc, {
-      currentLoGapMap: currentGapMap,
-      ruleLiftWeights,
-      excludedRuleIds,
-      ruleDiagnostics,
-      excludeWeakRules,
-      recentLoFreqMap,
-      recentDeFreqMap,
-    });
+    const latestAvailableDate = orderedAsc[orderedAsc.length - 1].drawDate;
+    const effectiveEndDate = resolvedEndDate ?? latestAvailableDate;
+    const effectiveStartDate = resolvedStartDate ?? effectiveEndDate;
+
+    const suggestions = buildRangeAggregatedSuggestions(
+      orderedAsc,
+      { startDate: effectiveStartDate, endDate: effectiveEndDate },
+      {
+        currentLoGapMap: currentGapMap,
+        ruleLiftWeights,
+        excludedRuleIds,
+        ruleDiagnostics,
+        excludeWeakRules,
+        recentLoFreqMap,
+        recentDeFreqMap,
+      },
+    );
 
     // Nếu đã có kỳ quay kế tiếp sau asOfDate trong DB, trả kèm kết quả thực tế để đối chiếu nhanh
     const latestAsOfUtc = toUtcDate(suggestions.asOfDate);
@@ -355,9 +388,12 @@ export class HeuristicsService {
    * Lưu snapshot gợi ý tham khảo (Top 2 Đề, Top 2 Đề 3 càng, Top 3 Lô lọc lô gan)
    * vào Forward-Testing Journal để đối soát Out-of-Sample khi kỳ quay tiếp theo về.
    */
-  async createJournalSnapshot(asOfDate?: string) {
+  async createJournalSnapshot(
+    asOfDate?: string,
+    options?: { startDate?: string; endDate?: string; excludeWeakRules?: boolean },
+  ) {
     this.assertEnabled();
-    const suggestions = await this.getSuggestions(asOfDate);
+    const suggestions = await this.getSuggestions(asOfDate, options);
 
     const topDe = suggestions.deSuggestions.slice(0, 2).map((x) => x.number);
     const topDe3Cang = suggestions.de3CangSuggestions.slice(0, 2).map((x) => x.number);

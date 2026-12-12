@@ -149,8 +149,10 @@ export function evaluateMarkovDynamicRules(
           ? (exactHits + exactAlpha * 0.01) / (stateOccurrences + exactAlpha)
           : 0.01;
 
-      const mom = (recentDe60.get(label) ?? 0) / 60;
-      const blendedProb = 0.75 * factorizedProb + 0.25 * exactProb + 0.002 * mom;
+      const mom = label === currentState ? 0 : (recentDe60.get(label) ?? 0) / 60;
+      const selfRepeatDamper = label === currentState ? 0.55 : 1.0;
+      const blendedProb =
+        (0.75 * factorizedProb + 0.25 * exactProb + 0.002 * mom) * selfRepeatDamper;
       return { label, exactHits, blendedProb };
     }).sort((a, b) => b.blendedProb - a.blendedProb || a.label.localeCompare(b.label));
 

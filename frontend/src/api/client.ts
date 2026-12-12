@@ -174,10 +174,17 @@ export const api = {
     }),
   listReports: () => request<ReportListItem[]>('/reports?limit=15'),
   getReport: (id: string) => request<{ id: string; title: string; reportMarkdown: string }>(`/reports/${id}`),
-  getHeuristicSuggestions: (asOfDate?: string, excludeWeakRules = false) => {
+  getHeuristicSuggestions: (params?: {
+    asOfDate?: string;
+    startDate?: string;
+    endDate?: string;
+    excludeWeakRules?: boolean;
+  }) => {
     const qs = new URLSearchParams();
-    if (asOfDate) qs.set('asOfDate', asOfDate);
-    qs.set('excludeWeakRules', String(excludeWeakRules));
+    if (params?.startDate) qs.set('startDate', params.startDate);
+    if (params?.endDate) qs.set('endDate', params.endDate);
+    if (!params?.endDate && params?.asOfDate) qs.set('asOfDate', params.asOfDate);
+    qs.set('excludeWeakRules', String(params?.excludeWeakRules ?? false));
     return request<any>(`/heuristics/suggestions?${qs.toString()}`);
   },
   runHeuristicBacktest: (body: { fromDate: string; toDate: string; frameDays?: number }) =>
@@ -199,10 +206,15 @@ export const api = {
       `/analytics/heatmap?fromDate=${params.fromDate}&toDate=${params.toDate}&prizeCodes=${params.prizeCodes}&stationCode=${params.stationCode}`,
     ),
   listJournal: () => request<any>('/heuristics/journal?limit=30'),
-  createJournalSnapshot: (asOfDate?: string) =>
+  createJournalSnapshot: (params?: {
+    asOfDate?: string;
+    startDate?: string;
+    endDate?: string;
+    excludeWeakRules?: boolean;
+  }) =>
     request<any>('/heuristics/journal/snapshot', {
       method: 'POST',
-      body: JSON.stringify({ asOfDate }),
+      body: JSON.stringify(params ?? {}),
     }),
   reconcileJournal: () => request<any>('/heuristics/journal/reconcile', { method: 'POST' }),
   getDt123Summary: () => request<any>('/computerized/dt123/summary'),
