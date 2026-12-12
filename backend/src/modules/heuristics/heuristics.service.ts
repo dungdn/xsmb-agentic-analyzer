@@ -7,9 +7,10 @@ import { ResultsService } from '../results/results.service';
 import { formatUtcDate, toUtcDate } from '../sources/sources.service';
 import {
   ALL_HEURISTIC_RULES,
-  buildAggregatedSuggestions,
-  computeRuleLiftWeights,
+  buildRangeAggregatedSuggestions,
+  computeDualWindowZScoreWeights,
   HEURISTICS_ENGINE_VERSION,
+  runEnsembleTopKBacktest,
   runWalkForwardBacktest,
 } from './backtest.engine';
 import { DrawSnapshotForRules } from './rules/heuristic.types';
@@ -20,6 +21,12 @@ export const BacktestRequestSchema = z.object({
   frameDays: z.number().int().min(1).max(5).optional(),
   ruleIds: z.array(z.string()).optional(),
   alpha: z.number().gt(0).lt(0.5).optional().default(0.05),
+});
+
+export const EnsembleBacktestRequestSchema = z.object({
+  toDate: DrawDateSchema.optional(),
+  evalDraws: z.number().int().min(30).max(500).optional().default(200),
+  excludeWeakRules: z.boolean().optional().default(false),
 });
 
 @Injectable()
@@ -50,19 +57,45 @@ export class HeuristicsService {
     };
   }
 
-  async getSuggestions(asOfDate?: string) {
+  async getSuggestions(
+    asOfDate?: string,
+    options?: { startDate?: string; endDate?: string; excludeWeakRules?: boolean },
+  ) {
     this.assertEnabled();
-    if (asOfDate && !DrawDateSchema.safeParse(asOfDate).success) {
-      throw new BadRequestException('asOfDate phải đúng định dạng YYYY-MM-DD');
+    const resolvedEndDate = options?.endDate ?? asOfDate;
+    const resolvedStartDate = options?.startDate ?? resolvedEndDate;
+
+    if (resolvedEndDate && !DrawDateSchema.safeParse(resolvedEndDate).success) {
+      throw new BadRequestException('endDate / asOfDate phải đúng định dạng YYYY-MM-DD');
+    }
+    if (resolvedStartDate && !DrawDateSchema.safeParse(resolvedStartDate).success) {
+      throw new BadRequestException('startDate phải đúng định dạng YYYY-MM-DD');
+    }
+    if (resolvedStartDate && resolvedEndDate) {
+      if (resolvedStartDate > resolvedEndDate) {
+        throw new BadRequestException('startDate không được lớn hơn endDate');
+      }
+      const diffDays =
+        Math.round(
+          (toUtcDate(resolvedEndDate).getTime() - toUtcDate(resolvedStartDate).getTime()) /
+            (24 * 3600 * 1000),
+        ) + 1;
+      if (diffDays > 60) {
+        throw new BadRequestException(
+          'Khoảng ngày tổng hợp gợi ý tối đa 60 ngày để đảm bảo hiệu năng và độ sát nhịp cầu.',
+        );
+      }
     }
 
-    // Lấy tối đa 1.500 kỳ gần nhất tính đến asOfDate:
+    const excludeWeakRules = options?.excludeWeakRules ?? false;
+
+    // Lấy tối đa 1.500 kỳ gần nhất tính đến endDate:
     // - Toàn bộ cửa sổ phục vụ Bạc Nhớ Động Markov (không rò rỉ tương lai)
-    // - 365 kỳ gần nhất tính Rolling Out-of-Sample Lift Weight cho từng cầu
+    // - 365 kỳ gần nhất tính Dual-Window Z-Score Weight cho từng cầu
     // - 40 kỳ gần nhất tính Lô gan
     const draws = await this.prisma.draw.findMany({
       where: {
-        ...(asOfDate ? { drawDate: { lte: toUtcDate(asOfDate) } } : {}),
+        ...(resolvedEndDate ? { drawDate: { lte: toUtcDate(resolvedEndDate) } } : {}),
         status: { in: ['verified', 'corrected'] },
       },
       orderBy: { drawDate: 'desc' },
@@ -121,18 +154,40 @@ export class HeuristicsService {
       }
     }
 
-    // Tính trọng số Rolling Lift trên tối đa 365 kỳ quá khứ (chỉ dùng dữ liệu <= asOfDate)
-    const rollingWindow = orderedAsc.slice(-365);
-    const rollingMetrics =
-      rollingWindow.length >= 40 ? runWalkForwardBacktest({ orderedDraws: rollingWindow }) : [];
-    const ruleLiftWeights = computeRuleLiftWeights(rollingMetrics);
-
-    const suggestions = buildAggregatedSuggestions(orderedAsc, {
-      currentLoGapMap: currentGapMap,
-      ruleLiftWeights,
-      recentLoFreqMap,
-      recentDeFreqMap,
+    // Tính trọng số Dual-Window Z-Score Shrinkage (60% dài hạn 365d + 40% ngắn hạn 60d, chỉ dùng dữ liệu <= asOfDate)
+    const longWindow = orderedAsc.slice(-365);
+    const shortWindow = orderedAsc.slice(-60);
+    const longMetrics =
+      longWindow.length >= 40 ? runWalkForwardBacktest({ orderedDraws: longWindow }) : [];
+    const shortMetrics =
+      shortWindow.length >= 25 ? runWalkForwardBacktest({ orderedDraws: shortWindow }) : [];
+    const {
+      weights: ruleLiftWeights,
+      excludedRuleIds,
+      diagnostics: ruleDiagnostics,
+    } = computeDualWindowZScoreWeights({
+      longMetrics,
+      shortMetrics,
+      excludeWeakRules,
     });
+
+    const latestAvailableDate = orderedAsc[orderedAsc.length - 1].drawDate;
+    const effectiveEndDate = resolvedEndDate ?? latestAvailableDate;
+    const effectiveStartDate = resolvedStartDate ?? effectiveEndDate;
+
+    const suggestions = buildRangeAggregatedSuggestions(
+      orderedAsc,
+      { startDate: effectiveStartDate, endDate: effectiveEndDate },
+      {
+        currentLoGapMap: currentGapMap,
+        ruleLiftWeights,
+        excludedRuleIds,
+        ruleDiagnostics,
+        excludeWeakRules,
+        recentLoFreqMap,
+        recentDeFreqMap,
+      },
+    );
 
     // Nếu đã có kỳ quay kế tiếp sau asOfDate trong DB, trả kèm kết quả thực tế để đối chiếu nhanh
     const latestAsOfUtc = toUtcDate(suggestions.asOfDate);
@@ -271,12 +326,74 @@ export class HeuristicsService {
   }
 
   /**
+   * End-to-End Walk-Forward Backtest cho chính bộ số tổng hợp cuối cùng
+   * (Top 3 Lô lọc gan, Top 2 Đề, Top 2 Đề 3 càng) — không look-ahead bias.
+   */
+  async runEnsembleBacktest(rawInput: unknown) {
+    this.assertEnabled();
+    const parsed = EnsembleBacktestRequestSchema.safeParse(rawInput ?? {});
+    if (!parsed.success) {
+      throw new BadRequestException(parsed.error.flatten());
+    }
+    const { toDate, evalDraws, excludeWeakRules } = parsed.data;
+
+    // Tải đủ cửa sổ warm-up (evalDraws + 400 kỳ) để rolling 365d luôn đầy đủ ngay từ kỳ đầu tiên
+    const takeCount = Math.min(1800, evalDraws + 400);
+    const draws = await this.prisma.draw.findMany({
+      where: {
+        ...(toDate ? { drawDate: { lte: toUtcDate(toDate) } } : {}),
+        status: { in: ['verified', 'corrected'] },
+      },
+      orderBy: { drawDate: 'desc' },
+      take: takeCount,
+      select: {
+        drawDate: true,
+        results: {
+          orderBy: [{ prizeCode: 'asc' }, { sequenceNo: 'asc' }],
+          select: {
+            prizeCode: true,
+            sequenceNo: true,
+            resultValue: true,
+            last2Digits: true,
+            last3Digits: true,
+          },
+        },
+      },
+    });
+
+    if (draws.length < 60) {
+      throw new BadRequestException('Cần tối thiểu 60 kỳ quay để chạy End-to-End Ensemble Backtest.');
+    }
+
+    const orderedDraws: DrawSnapshotForRules[] = [...draws].reverse().map((d) => ({
+      drawDate: formatUtcDate(d.drawDate),
+      results: d.results,
+    }));
+
+    const result = runEnsembleTopKBacktest({
+      orderedDraws,
+      evalDrawsCount: evalDraws,
+      excludeWeakRules,
+    });
+
+    return {
+      ...result,
+      summary: `End-to-End Top-K Walk-Forward Backtest trên ${result.evaluatedDraws} kỳ (${result.fromDate ?? '—'} → ${result.toDate ?? '—'}) • Lọc cầu âm (Z < -1): ${excludeWeakRules ? 'BẬT' : 'TẮT'}.`,
+      disclaimer:
+        'Đánh giá trực tiếp bộ Top 3 Lô (lọc gan), Top 2 Đề, Top 2 Ba càng hoàn toàn Out-of-Sample. Luôn đối chiếu với cột Ngẫu nhiên lý thuyết và p-value.',
+    };
+  }
+
+  /**
    * Lưu snapshot gợi ý tham khảo (Top 2 Đề, Top 2 Đề 3 càng, Top 3 Lô lọc lô gan)
    * vào Forward-Testing Journal để đối soát Out-of-Sample khi kỳ quay tiếp theo về.
    */
-  async createJournalSnapshot(asOfDate?: string) {
+  async createJournalSnapshot(
+    asOfDate?: string,
+    options?: { startDate?: string; endDate?: string; excludeWeakRules?: boolean },
+  ) {
     this.assertEnabled();
-    const suggestions = await this.getSuggestions(asOfDate);
+    const suggestions = await this.getSuggestions(asOfDate, options);
 
     const topDe = suggestions.deSuggestions.slice(0, 2).map((x) => x.number);
     const topDe3Cang = suggestions.de3CangSuggestions.slice(0, 2).map((x) => x.number);

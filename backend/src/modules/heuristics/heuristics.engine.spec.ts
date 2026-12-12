@@ -1,5 +1,8 @@
 import {
   buildAggregatedSuggestions,
+  buildRangeAggregatedSuggestions,
+  computeDualWindowZScoreWeights,
+  getNextDrawStation,
   rankCandidatesFromSignals,
   rankDe3CangCandidates,
   theoreticalFrameHitProbability,
@@ -215,5 +218,140 @@ describe('Heuristics Rules & Backtest Math (HEU-002..HEU-003)', () => {
     // Top 2 phải khác cả càng hàng trăm lẫn đuôi Đề 2 số nhờ MMR
     expect(ranked3Cang[0].number[0]).not.toBe(ranked3Cang[1].number[0]);
     expect(ranked3Cang[0].number.slice(-2)).not.toBe(ranked3Cang[1].number.slice(-2));
+  });
+
+  it('computes Dual-Window Z-Score weights, prunes weak rules (Z < -1), and identifies next XSMB station', () => {
+    // 2026-12-02 là Thứ 4 -> kỳ kế tiếp Thứ 5 là Đài Hà Nội
+    expect(getNextDrawStation('2026-12-02').code).toBe('HANOI');
+    // 2026-12-05 là Thứ 7 -> kỳ kế tiếp Chủ Nhật là Đài Thái Bình
+    expect(getNextDrawStation('2026-12-05').code).toBe('THAIBINH');
+
+    const { weights, excludedRuleIds } = computeDualWindowZScoreWeights({
+      longMetrics: [
+        {
+          ruleId: 'strong_rule',
+          ruleName: 'Strong',
+          category: 'LO',
+          frameDays: 2,
+          triggers: 120,
+          hits: 90,
+          avgCandidatesPerTrigger: 2,
+          empiricalHitRate: 0.75,
+          theoreticalBaselineRate: 0.65,
+          diffVsBaseline: 0.1,
+          zStatistic: 2.2,
+          pValue: 0.027,
+          statisticallyBetterThanRandom: true,
+        },
+        {
+          ruleId: 'weak_rule',
+          ruleName: 'Weak',
+          category: 'DE',
+          frameDays: 3,
+          triggers: 120,
+          hits: 40,
+          avgCandidatesPerTrigger: 19,
+          empiricalHitRate: 0.33,
+          theoreticalBaselineRate: 0.47,
+          diffVsBaseline: -0.14,
+          zStatistic: -1.8,
+          pValue: 0.071,
+          statisticallyBetterThanRandom: false,
+        },
+      ],
+      excludeWeakRules: true,
+    });
+
+    expect(weights.get('strong_rule')).toBeGreaterThan(1.4);
+    expect(weights.get('weak_rule')).toBe(0);
+    expect(excludedRuleIds.has('weak_rule')).toBe(true);
+  });
+
+  it('aggregates multi-day date range with Time-Decay, activeDaysCount and windowHits', () => {
+    const history: DrawSnapshotForRules[] = [
+      makeSyntheticDraw('2026-12-01', { DB: ['12345'] }),
+      makeSyntheticDraw('2026-12-02', { DB: ['38391'] }),
+      makeSyntheticDraw('2026-12-03', { DB: ['45188'] }),
+      makeSyntheticDraw('2026-12-04', { DB: ['33819'] }),
+    ];
+
+    // 1 ngày (startDate === endDate) -> SINGLE_DAY
+    const single = buildRangeAggregatedSuggestions(history, {
+      startDate: '2026-12-04',
+      endDate: '2026-12-04',
+    });
+    expect(single.aggregationMode).toBe('SINGLE_DAY');
+    expect(single.windowDrawsCount).toBe(1);
+    expect(single.startDate).toBe('2026-12-04');
+    expect(single.endDate).toBe('2026-12-04');
+
+    // Đa ngày (4 ngày) -> MULTI_DAY_DECAY
+    const multi = buildRangeAggregatedSuggestions(history, {
+      startDate: '2026-12-01',
+      endDate: '2026-12-04',
+    });
+    expect(multi.aggregationMode).toBe('MULTI_DAY_DECAY');
+    expect(multi.windowDrawsCount).toBe(4);
+    expect(multi.startDate).toBe('2026-12-01');
+    expect(multi.endDate).toBe('2026-12-04');
+    expect(multi.loSuggestions.length).toBeGreaterThan(0);
+    expect(multi.loSuggestions[0].activeDaysCount).toBeGreaterThanOrEqual(1);
+    expect(multi.loSuggestions[0].activeDaysCount).toBeLessThanOrEqual(4);
+    expect(multi.loSuggestions[0].windowHits).toBeGreaterThanOrEqual(0);
+  });
+
+  it('applies De Recency Cooldown and Confluence Bonus so just-hit De (gap=0) cannot beat 2-rule confluent De', () => {
+    const ranked = rankCandidatesFromSignals(
+      [
+        {
+          ruleId: 'de_markov_dynamic',
+          ruleName: 'Markov De',
+          category: 'DE',
+          triggered: true,
+          frameDays: 3,
+          candidates: ['54', '39', '72', '69', '07', '43'],
+          evidence: '',
+        },
+        {
+          ruleId: 'de_cham_thu4',
+          ruleName: 'Cham T4',
+          category: 'DE',
+          triggered: true,
+          frameDays: 3,
+          candidates: Array.from({ length: 19 }, (_, i) => (i < 10 ? `1${i}` : `${i - 9}1`)),
+          evidence: '',
+        },
+        {
+          ruleId: 'de_cham_cn_sum',
+          ruleName: 'Cham CN',
+          category: 'DE',
+          triggered: true,
+          frameDays: 3,
+          candidates: Array.from({ length: 19 }, (_, i) => (i < 10 ? `8${i}` : `${i - 9}8`)),
+          evidence: '',
+        },
+      ],
+      6,
+      {
+        currentDeGapByNumber: new Map([
+          ['54', 0], // Vừa về Đề hôm nay -> phải bị phạt 0.35x & không cộng self-momentum
+          ['18', 25],
+          ['81', 30],
+          ['39', 15],
+        ]),
+        recentFreqByNumber: new Map([
+          ['54', 2],
+          ['18', 0],
+          ['81', 0],
+        ]),
+        applyDeRecencyCooldown: true,
+      },
+    );
+
+    // 18 và 81 (đồng thuận 2 cầu) phải đứng đầu, còn 54 (vừa nổ gap=0) tụt xuống cuối bảng
+    expect(['18', '81']).toContain(ranked[0].number);
+    expect(['18', '81']).toContain(ranked[1].number);
+    expect(ranked[0].number).not.toBe('54');
+    expect(ranked[1].number).not.toBe('54');
   });
 });

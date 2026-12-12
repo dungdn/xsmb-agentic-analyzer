@@ -4,6 +4,27 @@ Các thay đổi đáng chú ý của dự án được ghi tại đây.
 
 Định dạng dựa trên Keep a Changelog; version theo Semantic Versioning khi dự án có release.
 
+## [0.11.2] - 2026-12-12
+
+### Fixed & Improved (Sửa lỗi Đề bệt Self-Momentum & Cân bằng Confluence Bonus — `v1.3.1`)
+- **Đề Recency Cooldown & Loại bỏ Self-Momentum Leak (`backtest.engine.ts`, `markov-dynamic.rule.ts`):** Bổ sung `computeCurrentDeGapMap` áp dụng phạt mạnh cho con Đề vừa nổ ở kỳ `endDate` (`gap = 0 → 0.35×`, không cộng điểm `recentDeFreq`/`stationDeFreq`), phạt nhẹ Đề mới về `1–3` kỳ gần nhất (`0.70×`), và giảm tự lặp `label === currentState` (`0.55×`) trong `de_markov_dynamic`.
+- **Confluence Bonus & Cân bằng Markov Đề:** Bổ sung hệ số thưởng đồng thuận đa cầu (`1 + 0.18 × (confluenceCount - 1)`) cho cả Lô và Đề, cùng hệ số giảm mềm (`0.80×`) cho `de_markov_dynamic` để số đồng thuận 2–3 cầu luôn xếp trên số chỉ có 1 cầu Markov đơn lẻ; bổ sung regression test (`52/52 tests passed`).
+
+## [0.11.1] - 2026-12-12
+
+### Added & Improved (Chọn khoảng ngày `start_date` → `end_date` & Preset 1 / 7 / 14 / 21 ngày)
+- **Time-Decayed Multi-Day Rule Confluence (`buildRangeAggregatedSuggestions`):** Nâng cấp mục *"1. Tổng hợp số tham khảo theo ngày quay"* hỗ trợ cả chế độ 1 ngày (`startDate = endDate`, giữ nguyên 100% logic `SINGLE_DAY`) lẫn khoảng nhiều ngày (`MULTI_DAY_DECAY`, tối đa 60 ngày) với trọng số suy giảm hàm mũ theo thời gian (`half-life = max(3, W/2)`), cơ chế **Post-Hit Cooldown** (`0.35×` cho tín hiệu cũ đã nổ trong khung), và bổ sung 2 chỉ số `activeDaysCount` (số kỳ hội tụ) & `windowHits` (số lần đã về trong khung).
+- **API `GET /api/v1/heuristics/suggestions` & `POST /journal/snapshot`:** Bổ sung tham số `startDate`, `endDate` (tương thích ngược hoàn toàn với `asOfDate`).
+- **UI `HeuristicsTab.tsx`:** Thay ô 1 ngày bằng bộ chọn `start_date` / `end_date` kèm 4 nút chọn nhanh (**1 ngày mặc định**, **7 ngày**, **14 ngày**, **21 ngày**), hiển thị số kỳ hội tụ & số lần về trong khung trên bảng Thống kê nhanh; cập nhật unit tests (**51/51 tests passed**).
+
+## [0.11.0] - 2026-12-11
+
+### Added & Improved (Nâng cấp độ chính xác Lô–Đề–3 Càng `v1.3.0` + End-to-End Top-K Ensemble Backtester)
+- **Dual-Window Z-Score Shrinkage (`computeDualWindowZScoreWeights`):** Thay trọng số `diffVsBaseline` thô bằng trọng số chuẩn hóa theo Z-score kết hợp dài hạn 365 ngày (`60%`) và ngắn hạn 60 ngày (`40%`), hỗ trợ tùy chọn loại cứng cầu đang âm sâu (`excludeWeakRules`, mặc định `false` theo kết quả A/B thực nghiệm).
+- **Station-Aware Momentum (`getNextDrawStation` / `computeStationMomentumMaps`):** Bổ sung tín hiệu tần suất theo đúng **Đài mở thưởng kỳ kế tiếp** (Hà Nội T2/T5, Quảng Ninh T3, Bắc Ninh T4, Hải Phòng T6, Nam Định T7, Thái Bình CN) không rò rỉ dữ liệu tương lai.
+- **End-to-End Top-K Ensemble Backtester (`POST /api/v1/heuristics/backtest-ensemble`):** Đánh giá Walk-Forward Out-of-Sample trực tiếp cho bộ số tổng hợp cuối cùng (**Top 3 Lô khung 1 & 2 ngày**, **Top 2 Đề khung 1 & 3 ngày**, **Top 2 Đề 3 càng**) so với Random Baseline, Z-score và p-value.
+- **UI `HeuristicsTab.tsx`:** Hiển thị nhãn **Đài kỳ tới**, thanh **Sức khỏe cầu (Dual-Window Z)**, công tắc lọc cầu âm (`Z < -1.0`), và khối **Kiểm định độ chính xác Bộ Top-K (Ensemble Backtest)**; hoàn thiện unit tests (**50/50 tests passed**).
+
 ## [0.10.2] - 2026-12-10
 
 ### Improved (Nâng cấp thuật toán Lô–Đề–3 Càng `heuristics-ensemble-mmr-v1.2.0`)

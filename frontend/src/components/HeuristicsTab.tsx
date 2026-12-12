@@ -40,18 +40,36 @@ function formatRuleNames(ruleIds: string[]): string {
   return ruleIds.map((id) => RULE_LABELS[id] ?? id).join(', ');
 }
 
+function shiftIsoDate(isoDate: string, deltaDays: number): string {
+  const dt = new Date(`${isoDate}T00:00:00.000Z`);
+  if (Number.isNaN(dt.getTime())) return isoDate;
+  dt.setUTCDate(dt.getUTCDate() + deltaDays);
+  return dt.toISOString().slice(0, 10);
+}
+
+type RangePreset = '1' | '7' | '14' | '21' | 'custom';
+
 export function HeuristicsTab() {
-  const [asOfDate, setAsOfDate] = useState('2026-12-04');
+  const [startDate, setStartDate] = useState('2026-12-09');
+  const [endDate, setEndDate] = useState('2026-12-09');
+  const [rangePreset, setRangePreset] = useState<RangePreset>('1');
+  const [excludeWeakRules, setExcludeWeakRules] = useState(false);
   const [suggestions, setSuggestions] = useState<any>(null);
   const [sugLoading, setSugLoading] = useState(false);
   const [sugErr, setSugErr] = useState<string | null>(null);
 
   const [btFrom, setBtFrom] = useState('2020-01-01');
-  const [btTo, setBtTo] = useState('2026-12-04');
+  const [btTo, setBtTo] = useState('2026-12-09');
   const [frameDays, setFrameDays] = useState<string>('');
   const [backtest, setBacktest] = useState<any>(null);
   const [btLoading, setBtLoading] = useState(false);
   const [btErr, setBtErr] = useState<string | null>(null);
+
+  const [ensDraws, setEnsDraws] = useState<number>(200);
+  const [ensExcludeWeak, setEnsExcludeWeak] = useState<boolean>(false);
+  const [ensResult, setEnsResult] = useState<any>(null);
+  const [ensLoading, setEnsLoading] = useState(false);
+  const [ensErr, setEnsErr] = useState<string | null>(null);
 
   const [journal, setJournal] = useState<any>(null);
   const [journalBusy, setJournalBusy] = useState(false);
@@ -68,7 +86,11 @@ export function HeuristicsTab() {
     setJournalBusy(true);
     setJournalMsg(null);
     try {
-      const saved = await api.createJournalSnapshot(asOfDate);
+      const saved = await api.createJournalSnapshot({
+        startDate,
+        endDate,
+        excludeWeakRules,
+      });
       setJournalMsg(
         saved.status === 'evaluated'
           ? `Đã lưu & tự động đối soát snapshot ngày ${saved.asOfDate} với kỳ ${saved.evaluatedDrawDate}!`
@@ -98,13 +120,26 @@ export function HeuristicsTab() {
     }
   }
 
-  async function loadSuggestions(dateArg?: string) {
+  async function loadSuggestions(
+    startArg?: string,
+    endArg?: string,
+    excludeArg = excludeWeakRules,
+  ) {
     setSugLoading(true);
     setSugErr(null);
     try {
-      const res = await api.getHeuristicSuggestions(dateArg || undefined);
+      const res = await api.getHeuristicSuggestions({
+        startDate: startArg || undefined,
+        endDate: endArg || undefined,
+        excludeWeakRules: excludeArg,
+      });
       setSuggestions(res);
-      if (res.asOfDate) setAsOfDate(res.asOfDate);
+      if (res.startDate) setStartDate(res.startDate);
+      if (res.endDate) setEndDate(res.endDate);
+      else if (res.asOfDate) {
+        setStartDate(res.asOfDate);
+        setEndDate(res.asOfDate);
+      }
     } catch (err) {
       setSugErr(err instanceof Error ? err.message : String(err));
     } finally {
@@ -112,10 +147,43 @@ export function HeuristicsTab() {
     }
   }
 
+  function applyRangePreset(preset: Exclude<RangePreset, 'custom'>) {
+    const days = Number(preset);
+    const nextStart = shiftIsoDate(endDate, -(days - 1));
+    setRangePreset(preset);
+    setStartDate(nextStart);
+    loadSuggestions(nextStart, endDate, excludeWeakRules);
+  }
+
+  function handleEndDateChange(nextEnd: string) {
+    setEndDate(nextEnd);
+    if (rangePreset !== 'custom') {
+      const days = Number(rangePreset);
+      setStartDate(shiftIsoDate(nextEnd, -(days - 1)));
+    }
+  }
+
   useEffect(() => {
-    loadSuggestions();
+    loadSuggestions(undefined, undefined, false);
     loadJournal();
   }, []);
+
+  async function handleRunEnsembleBacktest() {
+    setEnsLoading(true);
+    setEnsErr(null);
+    try {
+      const res = await api.runEnsembleBacktest({
+        toDate: endDate || undefined,
+        evalDraws: ensDraws,
+        excludeWeakRules: ensExcludeWeak,
+      });
+      setEnsResult(res);
+    } catch (err) {
+      setEnsErr(err instanceof Error ? err.message : String(err));
+    } finally {
+      setEnsLoading(false);
+    }
+  }
 
   async function handleRunBacktest() {
     setBtLoading(true);
@@ -145,12 +213,90 @@ export function HeuristicsTab() {
 
       <div className="card" style={{ marginBottom: 16 }}>
         <h2>1. Tổng hợp số tham khảo theo ngày quay (Rule Confluence)</h2>
-        <div className="form-row">
+        <div className="form-row" style={{ marginBottom: 8 }}>
           <div className="field">
-            <label>Tính từ dữ liệu kỳ quay (asOfDate)</label>
-            <input type="date" value={asOfDate} onChange={(e) => setAsOfDate(e.target.value)} />
+            <label>Từ ngày (start_date)</label>
+            <input
+              type="date"
+              value={startDate}
+              max={endDate}
+              onChange={(e) => {
+                setStartDate(e.target.value);
+                setRangePreset('custom');
+              }}
+            />
           </div>
-          <button className="btn" onClick={() => loadSuggestions(asOfDate)} disabled={sugLoading}>
+          <div className="field">
+            <label>Đến ngày (end_date)</label>
+            <input
+              type="date"
+              value={endDate}
+              onChange={(e) => handleEndDateChange(e.target.value)}
+            />
+          </div>
+          <div className="field">
+            <label>Chọn nhanh khoảng ngày</label>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {(
+                [
+                  { id: '1', label: '1 ngày (Mặc định)' },
+                  { id: '7', label: '7 ngày' },
+                  { id: '14', label: '14 ngày' },
+                  { id: '21', label: '21 ngày' },
+                ] as Array<{ id: Exclude<RangePreset, 'custom'>; label: string }>
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  className="btn"
+                  style={{
+                    padding: '6px 10px',
+                    fontSize: '0.82rem',
+                    background:
+                      rangePreset === opt.id ? 'rgba(56, 189, 248, 0.25)' : 'rgba(30, 41, 59, 0.7)',
+                    border:
+                      rangePreset === opt.id
+                        ? '1px solid #38bdf8'
+                        : '1px solid rgba(148, 163, 184, 0.35)',
+                    color: rangePreset === opt.id ? '#7dd3fc' : '#cbd5e1',
+                  }}
+                  onClick={() => applyRangePreset(opt.id)}
+                  disabled={sugLoading}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+        <div className="form-row">
+          <label
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+              fontSize: '0.86rem',
+              color: '#cbd5e1',
+              cursor: 'pointer',
+              paddingBottom: 6,
+            }}
+          >
+            <input
+              type="checkbox"
+              checked={excludeWeakRules}
+              onChange={(e) => {
+                const next = e.target.checked;
+                setExcludeWeakRules(next);
+                loadSuggestions(startDate, endDate, next);
+              }}
+            />
+            Tự động lọc cầu đang âm (Z &lt; -1.0)
+          </label>
+          <button
+            className="btn"
+            onClick={() => loadSuggestions(startDate, endDate, excludeWeakRules)}
+            disabled={sugLoading}
+          >
             {sugLoading ? 'Đang tổng hợp...' : 'Tổng hợp gợi ý tham khảo'}
           </button>
         </div>
@@ -185,11 +331,21 @@ export function HeuristicsTab() {
                     }}
                   >
                     <h3 style={{ margin: 0 }}>
-                      Thống kê nhanh — Bộ số tham khảo nổi bật ({suggestions.asOfDate})
+                      Thống kê nhanh — Bộ số tham khảo nổi bật (
+                      {suggestions.aggregationMode === 'MULTI_DAY_DECAY'
+                        ? `${suggestions.startDate} → ${suggestions.endDate} • ${suggestions.windowDrawsCount} kỳ`
+                        : `${suggestions.endDate ?? suggestions.asOfDate} • 1 kỳ`}
+                      )
                     </h3>
                     <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                      {suggestions.nextStation && (
+                        <span className="badge badge-ok">
+                          Đài kỳ tới: {suggestions.nextStation.label}
+                        </span>
+                      )}
                       <span className="badge badge-warn">
-                        Ensemble v1.2 (Rolling Lift + Factorized Markov + MMR) &amp; lọc lô gan • Chỉ tham khảo
+                        v1.3 (Dual-Window Z-Score + Station + MMR) •{' '}
+                        {suggestions.excludeWeakRules ? 'Đã lọc cầu Z < -1' : 'Đủ 22 cầu'}
                       </span>
                       <button
                         className="btn"
@@ -240,7 +396,11 @@ export function HeuristicsTab() {
                           {bestDe
                             .map(
                               (i: any) =>
-                                `${i.number} (Score ${i.weightedScore?.toFixed(2) ?? '-'} • ${i.confluenceCount} cầu: ${i.matchedRules.join(', ')})`,
+                                `${i.number} (Score ${i.weightedScore?.toFixed(2) ?? '-'} • ${i.confluenceCount} cầu${
+                                  suggestions.aggregationMode === 'MULTI_DAY_DECAY'
+                                    ? ` • ${i.activeDaysCount ?? 1}/${suggestions.windowDrawsCount} kỳ, về ${i.windowHits ?? 0} lần`
+                                    : ''
+                                }: ${i.matchedRules.join(', ')})`,
                             )
                             .join(' • ')}
                         </td>
@@ -310,7 +470,11 @@ export function HeuristicsTab() {
                           {bestLo
                             .map(
                               (i: any) =>
-                                `${i.number} (Score ${i.weightedScore?.toFixed(2) ?? '-'} • ${i.confluenceCount} cầu, chưa về ${i.currentGapDraws ?? '?'} kỳ)`,
+                                `${i.number} (Score ${i.weightedScore?.toFixed(2) ?? '-'} • ${i.confluenceCount} cầu${
+                                  suggestions.aggregationMode === 'MULTI_DAY_DECAY'
+                                    ? ` • ${i.activeDaysCount ?? 1}/${suggestions.windowDrawsCount} kỳ, về ${i.windowHits ?? 0} lần`
+                                    : ''
+                                }, chưa về ${i.currentGapDraws ?? '?'} kỳ)`,
                             )
                             .join(' • ')}
                         </td>
@@ -357,6 +521,41 @@ export function HeuristicsTab() {
                           ? `Trúng ${suggestions.nextActualDraw.topLoHits.length}/3 (${suggestions.nextActualDraw.topLoHits.join(', ')})`
                           : '0/3'}
                       </strong>
+                    </div>
+                  )}
+
+                  {suggestions.ruleDiagnostics && suggestions.ruleDiagnostics.length > 0 && (
+                    <div
+                      style={{
+                        marginTop: 10,
+                        fontSize: '0.78rem',
+                        color: '#94a3b8',
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        gap: 6,
+                        alignItems: 'center',
+                      }}
+                    >
+                      <strong style={{ color: '#cbd5e1' }}>Sức khỏe cầu (Dual-Window Z):</strong>
+                      {suggestions.ruleDiagnostics.slice(0, 6).map((d: any) => (
+                        <span
+                          key={d.ruleId}
+                          className={`badge ${d.blendedZ >= 0 ? 'badge-ok' : 'badge-warn'}`}
+                          style={{ fontSize: '0.74rem' }}
+                        >
+                          {RULE_LABELS[d.ruleId] ?? d.ruleId}: Z={d.blendedZ >= 0 ? '+' : ''}
+                          {d.blendedZ} (×{d.weight.toFixed(2)})
+                        </span>
+                      ))}
+                      {suggestions.ruleDiagnostics.filter((d: any) => d.excluded).length > 0 && (
+                        <span className="badge badge-danger" style={{ fontSize: '0.74rem' }}>
+                          Đã loại {suggestions.ruleDiagnostics.filter((d: any) => d.excluded).length} cầu âm:{' '}
+                          {suggestions.ruleDiagnostics
+                            .filter((d: any) => d.excluded)
+                            .map((d: any) => `${RULE_LABELS[d.ruleId] ?? d.ruleId} (Z=${d.blendedZ})`)
+                            .join(', ')}
+                        </span>
+                      )}
                     </div>
                   )}
                 </div>
@@ -663,8 +862,102 @@ export function HeuristicsTab() {
         )}
       </div>
 
+      <div className="card" style={{ marginBottom: 16 }}>
+        <h2>3. Kiểm định độ chính xác Bộ Top-K (End-to-End Ensemble Backtest)</h2>
+        <p className="subtitle" style={{ marginBottom: 12 }}>
+          Đánh giá Walk-Forward Out-of-Sample trực tiếp trên bộ <strong>Top 3 Lô (lọc gan)</strong>,{' '}
+          <strong>Top 2 Đề</strong> và <strong>Top 2 Đề 3 càng</strong> sau khi đã kết hợp Dual-Window Z-Score,
+          Station-Aware Momentum &amp; MMR Diversity.
+        </p>
+        <div className="form-row">
+          <div className="field">
+            <label>Số kỳ đánh giá Out-of-Sample</label>
+            <select value={ensDraws} onChange={(e) => setEnsDraws(Number(e.target.value))}>
+              <option value={100}>100 kỳ gần nhất</option>
+              <option value={200}>200 kỳ gần nhất</option>
+              <option value={300}>300 kỳ gần nhất</option>
+              <option value={500}>500 kỳ gần nhất</option>
+            </select>
+          </div>
+          <label
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+              fontSize: '0.86rem',
+              color: '#cbd5e1',
+              cursor: 'pointer',
+              paddingBottom: 6,
+            }}
+          >
+            <input
+              type="checkbox"
+              checked={ensExcludeWeak}
+              onChange={(e) => setEnsExcludeWeak(e.target.checked)}
+            />
+            Lọc cầu đang âm (Z &lt; -1.0)
+          </label>
+          <button className="btn" onClick={handleRunEnsembleBacktest} disabled={ensLoading}>
+            {ensLoading ? 'Đang chạy Ensemble Backtest...' : 'Chạy Kiểm định Bộ Top-K'}
+          </button>
+        </div>
+
+        {ensErr && <div className="alert alert-error">{ensErr}</div>}
+
+        {ensResult && (
+          <div>
+            <p className="subtitle" style={{ marginBottom: 10 }}>
+              {ensResult.summary} • <code>{ensResult.algorithmVersion}</code>
+            </p>
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Hạng mục Top-K</th>
+                  <th>Số kỳ chấm</th>
+                  <th>Số kỳ trúng</th>
+                  <th>Thực tế (%)</th>
+                  <th>Ngẫu nhiên (%)</th>
+                  <th>Chênh lệch</th>
+                  <th>Z-score</th>
+                  <th>p-value</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(ensResult.buckets ?? []).map((b: any) => (
+                  <tr key={b.label}>
+                    <td>
+                      <strong>{b.label}</strong>
+                      {b.avgHitsPerDraw !== undefined && (
+                        <span style={{ color: '#94a3b8', fontSize: '0.8rem', marginLeft: 6 }}>
+                          (TB {b.avgHitsPerDraw} con/kỳ)
+                        </span>
+                      )}
+                    </td>
+                    <td className="mono">{b.evaluatedDraws}</td>
+                    <td className="mono">{b.hits}</td>
+                    <td className="mono" style={{ fontWeight: 700, color: '#38bdf8' }}>
+                      {(b.empiricalHitRate * 100).toFixed(2)}%
+                    </td>
+                    <td className="mono">{(b.theoreticalBaselineRate * 100).toFixed(2)}%</td>
+                    <td
+                      className="mono"
+                      style={{ color: b.diffVsBaseline >= 0 ? '#6ee7b7' : '#fda4af' }}
+                    >
+                      {b.diffVsBaseline >= 0 ? '+' : ''}
+                      {(b.diffVsBaseline * 100).toFixed(2)}%
+                    </td>
+                    <td className="mono">{b.zStatistic}</td>
+                    <td className="mono">{b.pValue}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
       <div className="card">
-        <h2>3. Walk-Forward Historical Backtest (So sánh thực tế vs Ngẫu nhiên lý thuyết)</h2>
+        <h2>4. Walk-Forward Historical Backtest (22 quy tắc đơn lẻ vs Ngẫu nhiên lý thuyết)</h2>
         <div className="form-row">
           <div className="field">
             <label>Từ ngày</label>
@@ -684,7 +977,7 @@ export function HeuristicsTab() {
             </select>
           </div>
           <button className="btn" onClick={handleRunBacktest} disabled={btLoading}>
-            {btLoading ? 'Đang chạy Backtest...' : 'Chạy Backtest 16 phương pháp'}
+            {btLoading ? 'Đang chạy Backtest...' : 'Chạy Backtest 22 phương pháp'}
           </button>
         </div>
 
