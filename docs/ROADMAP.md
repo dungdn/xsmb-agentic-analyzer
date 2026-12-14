@@ -72,3 +72,15 @@
 - [ ] Load testing.
 - [ ] Deployment pipeline.
 - [ ] Operational runbooks.
+
+## Improvement Track — Heuristics & Điện toán validity (kế hoạch)
+
+Chi tiết tại [improvement/cp_danh_gia_goi_y_lo_de_va_dien_toan.md](improvement/cp_danh_gia_goi_y_lo_de_va_dien_toan.md) §6:
+- ✅ **P0** Sửa EV DT123, BH-FDR, giảm chồng lấn khung, trung thực hóa UI/docs.
+- ✅ **P1** Null-calibration test, p-value chính xác, CI cho ROI & ensemble full-history.
+- **P2** Train/holdout, Forward Journal có CI, EV Lô/Đề.
+- **P3** Ablation, Randomness Audit, Quick Pick ngẫu nhiên, refactor engine.
+
+## Improvement Track — Cầu Pascal (ĐB + G1) cho Lô / Đề / Đề 3 càng (kế hoạch)
+
+Chi tiết tại [improvement/cp_pascal_cau_plan.md](improvement/cp_pascal_cau_plan.md): 4 rule mới (`lo_pascal_db_g1`, `lo_pascal_g1_db`, `de_pascal_db_g1`, `de_3cang_pascal`), tích hợp qua `*_META`, kiểm định bằng null-calibration + ablation ensemble.

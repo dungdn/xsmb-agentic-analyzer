@@ -67,10 +67,10 @@ describe('Heuristics Rules & Backtest Math (HEU-002..HEU-003)', () => {
     expect(kepBang?.candidates).toEqual(['00', '11', '22', '33', '44', '55', '66', '77', '88', '99']);
   });
 
-  it('generates 4 De 3-Cang rule signals and aggregates confluent cang digits', () => {
+  it('generates 5 De 3-Cang rule signals and aggregates confluent cang digits', () => {
     const draw = makeSyntheticDraw('2026-12-02'); // Wednesday -> next day Thursday (Thứ 5 -> càng 5)
     const signals = evaluateDe3CangRules(draw, ['33', '38']);
-    expect(signals).toHaveLength(4);
+    expect(signals).toHaveLength(5);
 
     const thu = signals.find((s) => s.ruleId === 'de_3cang_ghep_thu');
     expect(thu?.cangDigits).toEqual(['5']);
@@ -241,6 +241,9 @@ describe('Heuristics Rules & Backtest Math (HEU-002..HEU-003)', () => {
           diffVsBaseline: 0.1,
           zStatistic: 2.2,
           pValue: 0.027,
+          pValueAdjBH: 0.04,
+          pValueAdjBonferroni: 0.5,
+          fdrSignificant: true,
           statisticallyBetterThanRandom: true,
         },
         {
@@ -256,6 +259,9 @@ describe('Heuristics Rules & Backtest Math (HEU-002..HEU-003)', () => {
           diffVsBaseline: -0.14,
           zStatistic: -1.8,
           pValue: 0.071,
+          pValueAdjBH: 0.2,
+          pValueAdjBonferroni: 1,
+          fdrSignificant: false,
           statisticallyBetterThanRandom: false,
         },
       ],

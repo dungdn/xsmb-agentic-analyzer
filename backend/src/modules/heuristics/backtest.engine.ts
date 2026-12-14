@@ -1,4 +1,13 @@
+import {
+  binomialConfidenceInterval,
+  exactBinomialTwoSidedPValue,
+  minimumDetectableRateDiff,
+} from '../statistical-tests/math/exact-tests';
 import { twoSidedNormalPValue } from '../statistical-tests/math/special-functions';
+import {
+  applyBenjaminiHochbergFdr,
+  applyBonferroniCorrection,
+} from '../statistical-tests/math/statistical-tests.engine';
 import { DE_3_CANG_RULES_META, evaluateDe3CangRules } from './rules/de-3cang-rules';
 import { DE_RULES_META, evaluateDeRules } from './rules/de-rules';
 import {
@@ -10,12 +19,13 @@ import {
   RuleSignal,
 } from './rules/heuristic.types';
 import { evaluateLoRules, LO_RULES_META } from './rules/lo-rules';
+import { getRuleDamper } from './rules/pascal.rule';
 import {
   evaluateMarkovDynamicRules,
   MARKOV_DYNAMIC_RULES_META,
 } from './rules/markov-dynamic.rule';
 
-export const HEURISTICS_ENGINE_VERSION = 'heuristics-zscore-station-v1.3.1';
+export const HEURISTICS_ENGINE_VERSION = 'heuristics-zscore-station-v1.5.0';
 
 export const ALL_HEURISTIC_RULES: HeuristicRuleMeta[] = [
   ...LO_RULES_META,
@@ -112,6 +122,13 @@ export interface RuleBacktestMetric {
   diffVsBaseline: number;
   zStatistic: number;
   pValue: number;
+  /** p-value đã hiệu chỉnh đa kiểm định Benjamini–Hochberg trên toàn bộ rule trong lần chạy. */
+  pValueAdjBH: number;
+  /** p-value đã hiệu chỉnh Bonferroni trên toàn bộ rule trong lần chạy. */
+  pValueAdjBonferroni: number;
+  /** Vượt ngẫu nhiên sau hiệu chỉnh FDR (BH) — thay cho p thô. */
+  fdrSignificant: boolean;
+  /** @deprecated giữ tương thích; bằng fdrSignificant kể từ v1.4.0. */
   statisticallyBetterThanRandom: boolean;
 }
 
@@ -161,7 +178,7 @@ export function rankCandidatesFromSignals(
       const densityWeight = 1 / Math.sqrt(sig.candidates.length);
       const liftWeight = options?.ruleLiftWeights?.get(sig.ruleId) ?? 1.0;
       // Giảm nhẹ cầu Markov Đề đơn lẻ (0.80x) để không lấn át 2 cầu Chạm/Tổng đồng thuận
-      const markovDamper = sig.ruleId === 'de_markov_dynamic' ? 0.8 : 1.0;
+      const markovDamper = getRuleDamper(sig.ruleId);
       const signature = [...sig.candidates].sort().join(',');
       return { sig, baseContribution: densityWeight * liftWeight * markovDamper, signature };
     })
@@ -314,7 +331,7 @@ export function rankDe3CangCandidates(
     const cangCount = Math.max(1, sig.cangDigits?.length ?? 1);
     const densityWeight = 1 / Math.sqrt(cangCount);
     const liftWeight = ruleLiftWeights?.get(sig.ruleId) ?? 1.0;
-    const contribution = densityWeight * liftWeight;
+    const contribution = densityWeight * liftWeight * getRuleDamper(sig.ruleId);
 
     for (const num3 of sig.candidates) {
       if (!cangMap.has(num3)) cangMap.set(num3, { rules: new Set(), cangScore: 0 });
@@ -668,7 +685,7 @@ export function buildRangeAggregatedSuggestions(
       .map((sig) => {
         const densityWeight = 1 / Math.sqrt(sig.candidates.length);
         const liftWeight = options?.ruleLiftWeights?.get(sig.ruleId) ?? 1.0;
-        const markovDamper = sig.ruleId === 'de_markov_dynamic' ? 0.8 : 1.0;
+        const markovDamper = getRuleDamper(sig.ruleId);
         const signature = [...sig.candidates].sort().join(',');
         return { sig, baseContribution: densityWeight * liftWeight * markovDamper, signature };
       })
@@ -938,8 +955,13 @@ export function runWalkForwardBacktest(params: {
   frameDaysOverride?: number;
   ruleIds?: string[];
   alpha?: number;
+  /**
+   * Mặc định true: mỗi rule chỉ tính trigger cách nhau ≥ frameDays kỳ để các khung đánh giá [t+1..t+F] không chồng lấn
+   * (đảm bảo giả định độc lập của Z-test mà không bỏ phí 50% mẫu ở khung 1 ngày; xem docs/improvement/cp_*.md §5).
+   */
+  nonOverlapping?: boolean;
 }): RuleBacktestMetric[] {
-  const { orderedDraws, frameDaysOverride, alpha = 0.05 } = params;
+  const { orderedDraws, frameDaysOverride, alpha = 0.05, nonOverlapping = true } = params;
   const targetRuleSet = params.ruleIds && params.ruleIds.length > 0 ? new Set(params.ruleIds) : null;
 
   interface Accumulator {
@@ -950,6 +972,7 @@ export function runWalkForwardBacktest(params: {
     totalCandidates: number;
     expectedHitsSum: number;
     varianceSum: number;
+    lastCountedIdx: number;
   }
 
   const accMap = new Map<string, Accumulator>();
@@ -963,6 +986,7 @@ export function runWalkForwardBacktest(params: {
       totalCandidates: 0,
       expectedHitsSum: 0,
       varianceSum: 0,
+      lastCountedIdx: -Infinity,
     });
   }
 
@@ -1091,6 +1115,8 @@ export function runWalkForwardBacktest(params: {
 
       const frame = acc.frameDays;
       if (t + frame >= n) continue; // Không đủ kỳ tương lai để đánh giá trọn khung
+      if (nonOverlapping && t - acc.lastCountedIdx < frame) continue;
+      acc.lastCountedIdx = t;
 
       let isHit = false;
       for (let step = 1; step <= frame; step++) {
@@ -1126,12 +1152,22 @@ export function runWalkForwardBacktest(params: {
   }
 
   const metrics: RuleBacktestMetric[] = [];
-  for (const acc of accMap.values()) {
+  const accList = Array.from(accMap.values());
+  const rawPs = accList.map((acc) => {
+    const std = Math.sqrt(acc.varianceSum);
+    const z = std > 0 ? (acc.hits - acc.expectedHitsSum) / std : 0;
+    return acc.triggers >= 10 ? twoSidedNormalPValue(z) : 1;
+  });
+  const bhPs = applyBenjaminiHochbergFdr(rawPs);
+  const bonfPs = applyBonferroniCorrection(rawPs);
+  for (let ai = 0; ai < accList.length; ai++) {
+    const acc = accList[ai];
     const empiricalHitRate = acc.triggers > 0 ? acc.hits / acc.triggers : 0;
     const theoreticalBaselineRate = acc.triggers > 0 ? acc.expectedHitsSum / acc.triggers : 0;
     const std = Math.sqrt(acc.varianceSum);
     const zStatistic = std > 0 ? (acc.hits - acc.expectedHitsSum) / std : 0;
-    const pValue = acc.triggers >= 10 ? twoSidedNormalPValue(zStatistic) : 1;
+    const pValue = rawPs[ai];
+    const fdrSignificant = acc.triggers >= 30 && zStatistic > 0 && bhPs[ai] < alpha;
 
     metrics.push({
       ruleId: acc.meta.id,
@@ -1146,7 +1182,10 @@ export function runWalkForwardBacktest(params: {
       diffVsBaseline: empiricalHitRate - theoreticalBaselineRate,
       zStatistic,
       pValue,
-      statisticallyBetterThanRandom: acc.triggers >= 30 && zStatistic > 0 && pValue < alpha,
+      pValueAdjBH: bhPs[ai],
+      pValueAdjBonferroni: bonfPs[ai],
+      fdrSignificant: fdrSignificant,
+      statisticallyBetterThanRandom: fdrSignificant,
     });
   }
 
@@ -1164,7 +1203,12 @@ export interface EnsembleBucketMetric {
   theoreticalBaselineRate: number;
   diffVsBaseline: number;
   zStatistic: number;
+  /** p-value nhị thức chính xác hai phía so với baseline ngẫu nhiên. */
   pValue: number;
+  /** Khoảng tin cậy Wilson 95% của tỷ lệ trúng thực nghiệm. */
+  hitRateCi95: { lower: number; upper: number };
+  /** Chênh lệch tối thiểu so với baseline có thể phát hiện (power 80%, α=0.05) với cỡ mẫu hiện tại. */
+  minDetectableDiff: number;
   avgHitsPerDraw?: number;
 }
 
@@ -1192,7 +1236,8 @@ function buildBucketMetric(params: {
   const expected = evaluatedDraws * theoreticalBaselineRate;
   const std = Math.sqrt(evaluatedDraws * theoreticalBaselineRate * (1 - theoreticalBaselineRate));
   const zStatistic = std > 0 ? (hits - expected) / std : 0;
-  const pValue = evaluatedDraws >= 10 ? twoSidedNormalPValue(zStatistic) : 1;
+  const pValue = evaluatedDraws >= 10 ? exactBinomialTwoSidedPValue(hits, evaluatedDraws, theoreticalBaselineRate) : 1;
+  const ci = binomialConfidenceInterval(hits, evaluatedDraws);
 
   return {
     label,
@@ -1206,6 +1251,8 @@ function buildBucketMetric(params: {
     diffVsBaseline: Number((empiricalHitRate - theoreticalBaselineRate).toFixed(6)),
     zStatistic: Number(zStatistic.toFixed(3)),
     pValue: Number(pValue.toFixed(4)),
+    hitRateCi95: { lower: Number(ci.lower.toFixed(6)), upper: Number(ci.upper.toFixed(6)) },
+    minDetectableDiff: Number(minimumDetectableRateDiff(theoreticalBaselineRate, evaluatedDraws).toFixed(6)),
     ...(avgHitsPerDraw !== undefined ? { avgHitsPerDraw: Number(avgHitsPerDraw.toFixed(3)) } : {}),
   };
 }

@@ -1,7 +1,13 @@
-import { chiSquareSurvival, twoSidedNormalPValue } from '../statistical-tests/math/special-functions';
+import { chiSquareSurvival } from '../statistical-tests/math/special-functions';
+import {
+  exactBinomialTwoSidedPValue,
+  PayoutTier,
+  expectedPayout,
+  roiNullBand,
+} from '../statistical-tests/math/exact-tests';
 import { runChiSquareUniformityTest } from '../statistical-tests/math/statistical-tests.engine';
 
-export const DT123_ENGINE_VERSION = 'dt123-ensemble-mmr-v1.1.0';
+export const DT123_ENGINE_VERSION = 'dt123-ensemble-mmr-v1.2.0';
 
 export interface Dt123DrawItem {
   drawDate: string;
@@ -52,6 +58,8 @@ export interface Dt123BacktestResult {
   part1HitRate: number;
   part1BaselineRate: number;
   part1PValue: number;
+  part2PValue: number;
+  part3PValue: number;
   part2Hits: number;
   part2HitRate: number;
   part2BaselineRate: number;
@@ -61,6 +69,9 @@ export interface Dt123BacktestResult {
   winningTicketsCount: number;
   empiricalReturnMultiple: number; // Tổng tiền thưởng / Tổng tiền mua vé (mỗi kỳ 1 vé)
   theoreticalReturnMultiple: number;
+  roiNullBand95: { lower: number; upper: number; standardError: number };
+  roiWithinNullBand: boolean;
+  roiNote: string;
   prizeBreakdown: Record<string, number>;
 }
 
@@ -417,12 +428,27 @@ export function evaluateDt123TicketPayout(
   return { prizeTier: 'KHONG_TRUNG', payoutMultiple: 0 };
 }
 
+const P1 = 0.1;
+const P2 = 0.01;
+const P3 = 0.001;
+
 /**
- * Kỳ vọng trả thưởng lý thuyết chính xác của 1 vé Điện toán 1-2-3 ngẫu nhiên:
- * E[Payout] = 40000*(1e-6) + 6000*(9e-6) + 500*(9.9e-5) + 100*(8.91e-4) + 100*(9.99e-4) + 5*(8.991e-3) + 1*(0.08901)
- *           = 0.04 + 0.054 + 0.0495 + 0.0891 + 0.0999 + 0.044955 + 0.08901 = 0.466465 (46.65% mệnh giá vé)
+ * Bảng giải Điện toán 1-2-3 (hệ số theo mệnh giá vé) kèm xác suất chính xác của từng hạng cho 1 vé ngẫu nhiên.
+ * Hạng cuối cùng "Giải Bảy" = chỉ trúng Bộ 1: p1·(1−p2)·(1−p3) = 0.098901 (không phải 0.08901).
+ * Hệ số các hạng 500×/100×/100×/5×/1× lấy từ tài liệu dự án, chưa đối chiếu được nguồn chính thức.
  */
-export const DT123_THEORETICAL_RETURN_MULTIPLE = 0.466465;
+export const DT123_PRIZE_TABLE: PayoutTier[] = [
+  { tier: 'GIAI_NHAT_40000X', probability: P1 * P2 * P3, multiple: 40000 },
+  { tier: 'GIAI_NHI_6000X', probability: (1 - P1) * P2 * P3, multiple: 6000 },
+  { tier: 'GIAI_BA_500X', probability: P1 * (1 - P2) * P3, multiple: 500 },
+  { tier: 'GIAI_TU_100X', probability: (1 - P1) * (1 - P2) * P3, multiple: 100 },
+  { tier: 'GIAI_NAM_100X', probability: P1 * P2 * (1 - P3), multiple: 100 },
+  { tier: 'GIAI_SAU_5X', probability: (1 - P1) * P2 * (1 - P3), multiple: 5 },
+  { tier: 'GIAI_BAY_1X', probability: P1 * (1 - P2) * (1 - P3), multiple: 1 },
+];
+
+/** E[Payout] của 1 vé ngẫu nhiên = 0.476356 (47.64% mệnh giá vé). */
+export const DT123_THEORETICAL_RETURN_MULTIPLE = expectedPayout(DT123_PRIZE_TABLE);
 
 export function runDt123WalkForwardBacktest(orderedDraws: Dt123DrawItem[]): Dt123BacktestResult {
   const warmup = Math.min(30, Math.floor(orderedDraws.length / 3));
@@ -451,9 +477,8 @@ export function runDt123WalkForwardBacktest(orderedDraws: Dt123DrawItem[]): Dt12
     prizeBreakdown[prizeTier] = (prizeBreakdown[prizeTier] ?? 0) + 1;
   }
 
-  const p1Baseline = 0.1;
-  const p1Std = Math.sqrt(evaluatedDraws * p1Baseline * (1 - p1Baseline));
-  const p1Z = p1Std > 0 ? (part1Hits - evaluatedDraws * p1Baseline) / p1Std : 0;
+  const band = roiNullBand(DT123_PRIZE_TABLE, evaluatedDraws);
+  const empiricalRoi = evaluatedDraws > 0 ? totalPayoutMultiple / evaluatedDraws : 0;
 
   return {
     algorithmVersion: DT123_ENGINE_VERSION,
@@ -461,18 +486,28 @@ export function runDt123WalkForwardBacktest(orderedDraws: Dt123DrawItem[]): Dt12
     evaluatedDraws,
     part1Hits,
     part1HitRate: evaluatedDraws > 0 ? part1Hits / evaluatedDraws : 0,
-    part1BaselineRate: 0.1,
-    part1PValue: evaluatedDraws >= 20 ? Number(twoSidedNormalPValue(p1Z).toFixed(4)) : 1,
+    part1BaselineRate: P1,
+    part1PValue: evaluatedDraws >= 20 ? Number(exactBinomialTwoSidedPValue(part1Hits, evaluatedDraws, P1).toFixed(4)) : 1,
+    part2PValue: evaluatedDraws >= 20 ? Number(exactBinomialTwoSidedPValue(part2Hits, evaluatedDraws, P2).toFixed(4)) : 1,
+    part3PValue: evaluatedDraws >= 20 ? Number(exactBinomialTwoSidedPValue(part3Hits, evaluatedDraws, P3).toFixed(4)) : 1,
     part2Hits,
     part2HitRate: evaluatedDraws > 0 ? part2Hits / evaluatedDraws : 0,
-    part2BaselineRate: 0.01,
+    part2BaselineRate: P2,
     part3Hits,
     part3HitRate: evaluatedDraws > 0 ? part3Hits / evaluatedDraws : 0,
-    part3BaselineRate: 0.001,
+    part3BaselineRate: P3,
     winningTicketsCount,
     empiricalReturnMultiple:
       evaluatedDraws > 0 ? Number((totalPayoutMultiple / evaluatedDraws).toFixed(4)) : 0,
     theoreticalReturnMultiple: DT123_THEORETICAL_RETURN_MULTIPLE,
+    roiNullBand95: {
+      lower: Number(band.lower.toFixed(4)),
+      upper: Number(band.upper.toFixed(4)),
+      standardError: Number(band.standardError.toFixed(4)),
+    },
+    roiWithinNullBand: empiricalRoi >= band.lower && empiricalRoi <= band.upper,
+    roiNote:
+      'ROI nằm trong dải 95% của vé ngẫu nhiên nghĩa là không phân biệt được với may rủi. Xấp xỉ chuẩn kém chính xác với jackpot (đuôi nặng) khi số kỳ nhỏ.',
     prizeBreakdown,
   };
 }

@@ -6,6 +6,7 @@ import {
   HeuristicRuleMeta,
   RuleSignal,
 } from './heuristic.types';
+import { pascalFromDraw } from './pascal.rule';
 
 export const DE_3_CANG_RULES_META: HeuristicRuleMeta[] = [
   {
@@ -39,6 +40,14 @@ export const DE_3_CANG_RULES_META: HeuristicRuleMeta[] = [
     defaultFrameDays: 1,
     description:
       'Trích chữ số đầu Giải 7.1 và chữ số cuối Giải 7.4 kỳ trước làm tập càng hàng trăm ghép với top Đề 2 số.',
+  },
+  {
+    id: 'de_3cang_pascal',
+    name: 'Đề 3 Càng — Càng từ hàng 3 số của tam giác Pascal (GĐB + G1)',
+    category: 'DE_3_CANG',
+    defaultFrameDays: 1,
+    description:
+      'Lấy các chữ số của hàng 3 chữ số kề cuối trong tam giác Pascal (GĐB + G1) làm tập càng ghép với top Đề 2 số.',
   },
 ];
 
@@ -128,6 +137,22 @@ export function evaluateDe3CangRules(
       cangDigits: cangs,
       candidates: combineCangWithDe(cangs, baseDe),
       evidence: `Đầu G7.1 (${g71}) = ${g71[0]} & đuôi G7.4 (${g74}) = ${g74[1]} → Càng [${cangs.join(', ')}] ghép top Đề.`,
+    });
+  }
+
+  // 5. Càng từ hàng 3 chữ số của tam giác Pascal (GĐB + G1)
+  const pascal = pascalFromDraw(latestDraw, 'DB_G1');
+  if (pascal) {
+    const cangs = dedupeSorted(pascal.threeDigits.split(''));
+    signals.push({
+      ruleId: 'de_3cang_pascal',
+      ruleName: DE_3_CANG_RULES_META[4].name,
+      category: 'DE_3_CANG',
+      triggered: true,
+      frameDays: 1,
+      cangDigits: cangs,
+      candidates: combineCangWithDe(cangs, baseDe),
+      evidence: `Pascal GĐB+G1: ${pascal.rows.join(' → ')} → hàng 3 số ${pascal.threeDigits} → Càng [${cangs.join(', ')}] ghép top Đề.`,
     });
   }
 

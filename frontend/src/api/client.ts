@@ -224,8 +224,14 @@ export const api = {
       body: JSON.stringify({ days }),
     }),
   getDt123Analytics: () => request<any>('/computerized/dt123/analytics'),
-  getDt123Suggestions: (asOfDate?: string) =>
-    request<any>(`/computerized/dt123/suggestions${asOfDate ? `?asOfDate=${asOfDate}` : ''}`),
+  getDt123Suggestions: (params?: { asOfDate?: string; startDate?: string; endDate?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.startDate) qs.set('startDate', params.startDate);
+    if (params?.endDate) qs.set('endDate', params.endDate);
+    if (!params?.endDate && params?.asOfDate) qs.set('asOfDate', params.asOfDate);
+    const query = qs.toString();
+    return request<any>(`/computerized/dt123/suggestions${query ? `?${query}` : ''}`);
+  },
   runDt123Backtest: () => request<any>('/computerized/dt123/backtest', { method: 'POST' }),
   backfillDt123: (body: { fromDate: string; toDate: string; delayMs?: number }) =>
     request<any>('/computerized/dt123/backfill', {
@@ -239,8 +245,14 @@ export const api = {
       body: JSON.stringify({ days }),
     }),
   getTt4Analytics: () => request<any>('/computerized/tt4/analytics'),
-  getTt4Suggestions: (asOfDate?: string) =>
-    request<any>(`/computerized/tt4/suggestions${asOfDate ? `?asOfDate=${asOfDate}` : ''}`),
+  getTt4Suggestions: (params?: { asOfDate?: string; startDate?: string; endDate?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.startDate) qs.set('startDate', params.startDate);
+    if (params?.endDate) qs.set('endDate', params.endDate);
+    if (!params?.endDate && params?.asOfDate) qs.set('asOfDate', params.asOfDate);
+    const query = qs.toString();
+    return request<any>(`/computerized/tt4/suggestions${query ? `?${query}` : ''}`);
+  },
   runTt4Backtest: () => request<any>('/computerized/tt4/backtest', { method: 'POST' }),
   backfillTt4: (body: { fromDate: string; toDate: string; delayMs?: number }) =>
     request<any>('/computerized/tt4/backfill', {

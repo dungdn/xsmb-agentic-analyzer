@@ -1,18 +1,27 @@
-import { twoSidedNormalPValue } from '../statistical-tests/math/special-functions';
+import {
+  exactBinomialTwoSidedPValue,
+  PayoutTier,
+  expectedPayout,
+  roiNullBand,
+} from '../statistical-tests/math/exact-tests';
 import { analyzeSingleDigitPosition, PositionalAnalysis } from './dt123-analytics.engine';
 
-export const TT4_ENGINE_VERSION = 'tt4-ensemble-mmr-v1.1.0';
+export const TT4_ENGINE_VERSION = 'tt4-ensemble-mmr-v1.2.0';
 
 /**
- * Kỳ vọng trả thưởng lý thuyết chính xác của 1 vé Thần Tài 4 ngẫu nhiên:
- * - Giải Nhất (4 số): 1220 * (1/10000) = 0.122
- * - Giải Nhì (3 số đầu, sai số 4): 110 * (9/10000) = 0.099
- * - Giải Ba (3 số cuối, sai số 1): 110 * (9/10000) = 0.099
- * - Giải Tư (2 số đầu, sai 3 số đầu): 10 * (90/10000) = 0.090
- * - Giải Năm (2 số cuối, sai 3 số cuối): 10 * (90/10000) = 0.090
- * Tổng E[Payout] = 0.5000 (50.00% mệnh giá vé)
+ * Bảng giải Thần Tài 4 (chấm theo hạng cao nhất, thứ tự: 4 số → 3 đầu → 3 cuối → 2 đầu → 2 cuối)
+ * kèm xác suất chính xác của từng hạng (kiểm chứng bằng liệt kê 10.000 kết quả trong test).
  */
-export const TT4_THEORETICAL_RETURN_MULTIPLE = 0.5;
+export const TT4_PRIZE_TABLE: PayoutTier[] = [
+  { tier: 'GIAI_NHAT_1220X', probability: 1 / 10000, multiple: 1220 },
+  { tier: 'GIAI_NHI_3_DAU_110X', probability: 9 / 10000, multiple: 110 },
+  { tier: 'GIAI_BA_3_CUOI_110X', probability: 9 / 10000, multiple: 110 },
+  { tier: 'GIAI_TU_2_DAU_10X', probability: 90 / 10000, multiple: 10 },
+  { tier: 'GIAI_NAM_2_CUOI_10X', probability: 90 / 10000, multiple: 10 },
+];
+
+/** E[Payout] của 1 vé ngẫu nhiên = 0.5000 (50.00% mệnh giá vé). */
+export const TT4_THEORETICAL_RETURN_MULTIPLE = expectedPayout(TT4_PRIZE_TABLE);
 
 export interface Tt4DrawItem {
   drawDate: string;
@@ -49,6 +58,9 @@ export interface Tt4BacktestResult {
   winningTicketsCount: number;
   empiricalReturnMultiple: number;
   theoreticalReturnMultiple: number;
+  roiNullBand95: { lower: number; upper: number; standardError: number };
+  roiWithinNullBand: boolean;
+  roiNote: string;
   prizeBreakdown: Record<string, number>;
 }
 
@@ -292,8 +304,8 @@ export function runTt4WalkForwardBacktest(orderedDraws: Tt4DrawItem[]): Tt4Backt
 
   // Xác suất trúng ít nhất 1 trong 5 giải của Thần Tài 4 = (1 + 9 + 9 + 90 + 90) / 10000 = 199 / 10000 = 1.99%
   const winBaseline = 199 / 10000;
-  const std = Math.sqrt(evaluatedDraws * winBaseline * (1 - winBaseline));
-  const z = std > 0 ? (winningTicketsCount - evaluatedDraws * winBaseline) / std : 0;
+  const band = roiNullBand(TT4_PRIZE_TABLE, evaluatedDraws);
+  const empiricalRoi = evaluatedDraws > 0 ? totalPayoutMultiple / evaluatedDraws : 0;
 
   return {
     algorithmVersion: TT4_ENGINE_VERSION,
@@ -306,11 +318,19 @@ export function runTt4WalkForwardBacktest(orderedDraws: Tt4DrawItem[]): Tt4Backt
     last2Hits,
     any2OrBetterHitRate: evaluatedDraws > 0 ? winningTicketsCount / evaluatedDraws : 0,
     any2OrBetterBaselineRate: winBaseline,
-    any2OrBetterPValue: evaluatedDraws >= 20 ? Number(twoSidedNormalPValue(z).toFixed(4)) : 1,
+    any2OrBetterPValue: evaluatedDraws >= 20 ? Number(exactBinomialTwoSidedPValue(winningTicketsCount, evaluatedDraws, winBaseline).toFixed(4)) : 1,
     winningTicketsCount,
     empiricalReturnMultiple:
       evaluatedDraws > 0 ? Number((totalPayoutMultiple / evaluatedDraws).toFixed(4)) : 0,
     theoreticalReturnMultiple: TT4_THEORETICAL_RETURN_MULTIPLE,
+    roiNullBand95: {
+      lower: Number(band.lower.toFixed(4)),
+      upper: Number(band.upper.toFixed(4)),
+      standardError: Number(band.standardError.toFixed(4)),
+    },
+    roiWithinNullBand: empiricalRoi >= band.lower && empiricalRoi <= band.upper,
+    roiNote:
+      'ROI nằm trong dải 95% của vé ngẫu nhiên nghĩa là không phân biệt được với may rủi. Xấp xỉ chuẩn kém chính xác với jackpot (đuôi nặng) khi số kỳ nhỏ.',
     prizeBreakdown,
   };
 }

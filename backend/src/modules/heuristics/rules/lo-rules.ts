@@ -7,6 +7,7 @@ import {
   HeuristicRuleMeta,
   RuleSignal,
 } from './heuristic.types';
+import { pascalFromDraw } from './pascal.rule';
 
 export const LO_RULES_META: HeuristicRuleMeta[] = [
   {
@@ -16,13 +17,14 @@ export const LO_RULES_META: HeuristicRuleMeta[] = [
     defaultFrameDays: 2,
     description: 'Lấy 2 số cuối của GĐB kỳ trước (kèm số lộn) làm cặp lô tham khảo cho kỳ kế tiếp.',
   },
-  {
-    id: 'lo_roi_tu_lo',
-    name: 'Cầu Lô Rơi từ Lô (trùng vị trí 2 kỳ liên tiếp)',
-    category: 'LO',
-    defaultFrameDays: 1,
-    description: 'Phát hiện 2 số cuối xuất hiện lặp lại ở đúng cùng một vị trí giải trong 2 kỳ liên tiếp.',
-  },
+  // Tạm ẩn thử nghiệm theo yêu cầu người dùng (có thể mở lại bất cứ lúc nào):
+  // {
+  //   id: 'lo_roi_tu_lo',
+  //   name: 'Cầu Lô Rơi từ Lô (trùng vị trí 2 kỳ liên tiếp)',
+  //   category: 'LO',
+  //   defaultFrameDays: 1,
+  //   description: 'Phát hiện 2 số cuối xuất hiện lặp lại ở đúng cùng một vị trí giải trong 2 kỳ liên tiếp.',
+  // },
   {
     id: 'lo_qua_tram',
     name: 'Cầu Lô Quả Trám (G3 / G4 / G5)',
@@ -81,6 +83,21 @@ export const LO_RULES_META: HeuristicRuleMeta[] = [
     description:
       'Khi Đề (2 số cuối GĐB) về kép bằng XX → gợi ý chính con XX cùng kép bóng dương (0-5,1-6,2-7,3-8,4-9) và bóng âm (1-4,2-9,3-6,5-8,0-7).',
   },
+  {
+    id: 'lo_pascal_db_g1',
+    name: 'Cầu Pascal (GĐB + G1) → cặp Lô',
+    category: 'LO',
+    defaultFrameDays: 2,
+    description:
+      'Nối 5 số GĐB + 5 số G1, cộng 2 số liền kề (lấy hàng đơn vị) tới khi còn 2 số AB → cặp lô AB - BA.',
+  },
+  {
+    id: 'lo_pascal_g1_db',
+    name: 'Cầu Pascal đảo (G1 + GĐB) → cặp Lô',
+    category: 'LO',
+    defaultFrameDays: 2,
+    description: 'Biến thể Pascal với dãy đầu vào G1 trước, GĐB sau → cặp lô AB - BA.',
+  },
 ];
 
 const BONG_AM_MAP: Record<string, string> = {
@@ -128,13 +145,17 @@ const BAC_NHO_DAU_CAM_TABLE: Record<string, string[]> = {
   '9': ['92', '95'],
 };
 
+function getLoRuleName(id: string): string {
+  return LO_RULES_META.find((r) => r.id === id)?.name ?? id;
+}
+
 /**
- * Chạy toàn bộ 8 quy tắc cầu Lô 2 số (recentDraws sắp xếp tăng dần; phần tử cuối là asOfDate).
+ * Chạy các quy tắc cầu Lô 2 số (recentDraws sắp xếp tăng dần; phần tử cuối là asOfDate).
  */
 export function evaluateLoRules(recentDraws: DrawSnapshotForRules[]): RuleSignal[] {
   if (recentDraws.length === 0) return [];
   const latest = recentDraws[recentDraws.length - 1];
-  const prev = recentDraws.length >= 2 ? recentDraws[recentDraws.length - 2] : null;
+  // const prev = recentDraws.length >= 2 ? recentDraws[recentDraws.length - 2] : null;
   const signals: RuleSignal[] = [];
 
   // 1. Lô rơi từ Đề
@@ -144,7 +165,7 @@ export function evaluateLoRules(recentDraws: DrawSnapshotForRules[]): RuleSignal
     const pair = getReversePair(de2);
     signals.push({
       ruleId: 'lo_roi_tu_de',
-      ruleName: LO_RULES_META[0].name,
+      ruleName: getLoRuleName('lo_roi_tu_de'),
       category: 'LO',
       triggered: true,
       frameDays: 2,
@@ -153,7 +174,8 @@ export function evaluateLoRules(recentDraws: DrawSnapshotForRules[]): RuleSignal
     });
   }
 
-  // 2. Lô rơi từ Lô (cùng vị trí 2 kỳ liên tiếp)
+  // 2. Lô rơi từ Lô (cùng vị trí 2 kỳ liên tiếp — tạm ẩn để thử nghiệm A/B)
+  /*
   if (prev) {
     const prevMap = new Map(
       prev.results.map((r) => [`${r.prizeCode}:${r.sequenceNo}`, r.last2Digits]),
@@ -170,7 +192,7 @@ export function evaluateLoRules(recentDraws: DrawSnapshotForRules[]): RuleSignal
     if (repeated.length > 0) {
       signals.push({
         ruleId: 'lo_roi_tu_lo',
-        ruleName: LO_RULES_META[1].name,
+        ruleName: getLoRuleName('lo_roi_tu_lo'),
         category: 'LO',
         triggered: true,
         frameDays: 1,
@@ -179,6 +201,7 @@ export function evaluateLoRules(recentDraws: DrawSnapshotForRules[]): RuleSignal
       });
     }
   }
+  */
 
   // 3. Cầu Lô Quả Trám (quét 3 giải liên tiếp ở G3, G4, G5)
   const quaTramCandidates: string[] = [];
@@ -207,7 +230,7 @@ export function evaluateLoRules(recentDraws: DrawSnapshotForRules[]): RuleSignal
   if (quaTramCandidates.length > 0) {
     signals.push({
       ruleId: 'lo_qua_tram',
-      ruleName: LO_RULES_META[2].name,
+      ruleName: getLoRuleName('lo_qua_tram'),
       category: 'LO',
       triggered: true,
       frameDays: 2,
@@ -232,7 +255,7 @@ export function evaluateLoRules(recentDraws: DrawSnapshotForRules[]): RuleSignal
   if (loKepCandidates.length > 0) {
     signals.push({
       ruleId: 'lo_kep_g4_g5',
-      ruleName: LO_RULES_META[3].name,
+      ruleName: getLoRuleName('lo_kep_g4_g5'),
       category: 'LO',
       triggered: true,
       frameDays: 2,
@@ -248,7 +271,7 @@ export function evaluateLoRules(recentDraws: DrawSnapshotForRules[]): RuleSignal
     const pair = getReversePair(`${g71[0]}${g74[1]}`);
     signals.push({
       ruleId: 'lo_g7_dau_duoi',
-      ruleName: LO_RULES_META[4].name,
+      ruleName: getLoRuleName('lo_g7_dau_duoi'),
       category: 'LO',
       triggered: true,
       frameDays: 2,
@@ -266,7 +289,7 @@ export function evaluateLoRules(recentDraws: DrawSnapshotForRules[]): RuleSignal
     const candidates = dedupeSorted([...getReversePair(`${x}${y}`), ...getReversePair(`${x}${z}`)]);
     signals.push({
       ruleId: 'lo_tam_giac',
-      ruleName: LO_RULES_META[5].name,
+      ruleName: getLoRuleName('lo_tam_giac'),
       category: 'LO',
       triggered: true,
       frameDays: 2,
@@ -289,7 +312,7 @@ export function evaluateLoRules(recentDraws: DrawSnapshotForRules[]): RuleSignal
   if (bacNhoCapCandidates.length > 0) {
     signals.push({
       ruleId: 'lo_bac_nho_cap',
-      ruleName: LO_RULES_META[6].name,
+      ruleName: getLoRuleName('lo_bac_nho_cap'),
       category: 'LO',
       triggered: true,
       frameDays: 1,
@@ -312,7 +335,7 @@ export function evaluateLoRules(recentDraws: DrawSnapshotForRules[]): RuleSignal
   if (mutedHeads.length > 0) {
     signals.push({
       ruleId: 'lo_bac_nho_dau_cam',
-      ruleName: LO_RULES_META[7].name,
+      ruleName: getLoRuleName('lo_bac_nho_dau_cam'),
       category: 'LO',
       triggered: true,
       frameDays: 1,
@@ -335,7 +358,7 @@ export function evaluateLoRules(recentDraws: DrawSnapshotForRules[]): RuleSignal
       ]);
       signals.push({
         ruleId: 'lo_gdb_kep_ghep',
-        ruleName: LO_RULES_META[8].name,
+        ruleName: getLoRuleName('lo_gdb_kep_ghep'),
         category: 'LO',
         triggered: true,
         frameDays: 2,
@@ -349,7 +372,7 @@ export function evaluateLoRules(recentDraws: DrawSnapshotForRules[]): RuleSignal
       ]);
       signals.push({
         ruleId: 'lo_gdb_kep_ghep',
-        ruleName: LO_RULES_META[8].name,
+        ruleName: getLoRuleName('lo_gdb_kep_ghep'),
         category: 'LO',
         triggered: true,
         frameDays: 2,
@@ -366,7 +389,7 @@ export function evaluateLoRules(recentDraws: DrawSnapshotForRules[]): RuleSignal
       const candidates = dedupeSorted([`${x}${x}`, `${bd}${bd}`, `${ba}${ba}`]);
       signals.push({
         ruleId: 'lo_gdb_kep_roi_bong',
-        ruleName: LO_RULES_META[9].name,
+        ruleName: getLoRuleName('lo_gdb_kep_roi_bong'),
         category: 'LO',
         triggered: true,
         frameDays: 2,
@@ -374,6 +397,25 @@ export function evaluateLoRules(recentDraws: DrawSnapshotForRules[]): RuleSignal
         evidence: `Đề (${latest.drawDate}) về kép bằng "${x}${x}" → Lô rơi kép & bóng dương (${bd}${bd}) / bóng âm (${ba}${ba}): ${candidates.join(', ')}.`,
       });
     }
+  }
+
+  // 11 & 12. Cầu Pascal (GĐB + G1 / G1 + GĐB)
+  for (const [ruleId, order] of [
+    ['lo_pascal_db_g1', 'DB_G1'],
+    ['lo_pascal_g1_db', 'G1_DB'],
+  ] as const) {
+    const pascal = pascalFromDraw(latest, order);
+    if (!pascal) continue;
+    const candidates = getReversePair(pascal.pair);
+    signals.push({
+      ruleId,
+      ruleName: getLoRuleName(ruleId),
+      category: 'LO',
+      triggered: true,
+      frameDays: 2,
+      candidates,
+      evidence: `Pascal ${order === 'DB_G1' ? 'GĐB+G1' : 'G1+GĐB'} (${latest.drawDate}): ${pascal.rows.join(' → ')} → ${candidates.join(' - ')}.`,
+    });
   }
 
   return signals;

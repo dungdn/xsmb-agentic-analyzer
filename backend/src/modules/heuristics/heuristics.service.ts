@@ -12,7 +12,12 @@ import {
   HEURISTICS_ENGINE_VERSION,
   runEnsembleTopKBacktest,
   runWalkForwardBacktest,
+  theoreticalFrameHitProbability,
 } from './backtest.engine';
+import {
+  binomialConfidenceInterval,
+  exactBinomialTwoSidedPValue,
+} from '../statistical-tests/math/exact-tests';
 import { DrawSnapshotForRules } from './rules/heuristic.types';
 
 export const BacktestRequestSchema = z.object({
@@ -25,7 +30,7 @@ export const BacktestRequestSchema = z.object({
 
 export const EnsembleBacktestRequestSchema = z.object({
   toDate: DrawDateSchema.optional(),
-  evalDraws: z.number().int().min(30).max(500).optional().default(200),
+  evalDraws: z.number().int().min(30).max(7000).optional().default(200),
   excludeWeakRules: z.boolean().optional().default(false),
 });
 
@@ -338,7 +343,7 @@ export class HeuristicsService {
     const { toDate, evalDraws, excludeWeakRules } = parsed.data;
 
     // Tải đủ cửa sổ warm-up (evalDraws + 400 kỳ) để rolling 365d luôn đầy đủ ngay từ kỳ đầu tiên
-    const takeCount = Math.min(1800, evalDraws + 400);
+    const takeCount = Math.min(8000, evalDraws + 400);
     const draws = await this.prisma.draw.findMany({
       where: {
         ...(toDate ? { drawDate: { lte: toUtcDate(toDate) } } : {}),
@@ -503,8 +508,26 @@ export class HeuristicsService {
     const loAnyHitDraws = evaluated.filter((r) => (r.loHitsCount ?? 0) > 0).length;
     const totalLoHits = evaluated.reduce((acc, r) => acc + (r.loHitsCount ?? 0), 0);
 
+    const bucket = (hits: number, baseline: number) => ({
+      baselineRate: baseline,
+      hitRateCi95: binomialConfidenceInterval(hits, evalCount),
+      pValueExact: evalCount > 0 ? exactBinomialTwoSidedPValue(hits, evalCount, baseline) : 1,
+    });
+    const MIN_EVALUATED_FOR_CONCLUSION = 100;
+
     return {
       summary: {
+        statistics: {
+          minEvaluatedForConclusion: MIN_EVALUATED_FOR_CONCLUSION,
+          sufficientSample: evalCount >= MIN_EVALUATED_FOR_CONCLUSION,
+          note:
+            evalCount >= MIN_EVALUATED_FOR_CONCLUSION
+              ? 'Đủ cỡ mẫu tối thiểu; vẫn cần đọc cùng khoảng tin cậy và baseline ngẫu nhiên.'
+              : `Mới ${evalCount} kỳ đã đối soát (<${MIN_EVALUATED_FOR_CONCLUSION}): chưa đủ để kết luận bất kỳ điều gì.`,
+          de: bucket(deHits, theoreticalFrameHitProbability('DE', 2, 1)),
+          de3Cang: bucket(de3CangHits, theoreticalFrameHitProbability('DE_3_CANG', 2, 1)),
+          loAny: bucket(loAnyHitDraws, theoreticalFrameHitProbability('LO', 3, 1)),
+        },
         totalEntries: rows.length,
         evaluatedCount: evalCount,
         pendingCount: rows.length - evalCount,
