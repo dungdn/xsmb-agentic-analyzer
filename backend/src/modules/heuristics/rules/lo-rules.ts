@@ -7,6 +7,7 @@ import {
   HeuristicRuleMeta,
   RuleSignal,
 } from './heuristic.types';
+import { pascalFromDraw } from './pascal.rule';
 
 export const LO_RULES_META: HeuristicRuleMeta[] = [
   {
@@ -81,6 +82,21 @@ export const LO_RULES_META: HeuristicRuleMeta[] = [
     defaultFrameDays: 2,
     description:
       'Khi Đề (2 số cuối GĐB) về kép bằng XX → gợi ý chính con XX cùng kép bóng dương (0-5,1-6,2-7,3-8,4-9) và bóng âm (1-4,2-9,3-6,5-8,0-7).',
+  },
+  {
+    id: 'lo_pascal_db_g1',
+    name: 'Cầu Pascal (GĐB + G1) → cặp Lô',
+    category: 'LO',
+    defaultFrameDays: 2,
+    description:
+      'Nối 5 số GĐB + 5 số G1, cộng 2 số liền kề (lấy hàng đơn vị) tới khi còn 2 số AB → cặp lô AB - BA.',
+  },
+  {
+    id: 'lo_pascal_g1_db',
+    name: 'Cầu Pascal đảo (G1 + GĐB) → cặp Lô',
+    category: 'LO',
+    defaultFrameDays: 2,
+    description: 'Biến thể Pascal với dãy đầu vào G1 trước, GĐB sau → cặp lô AB - BA.',
   },
 ];
 
@@ -381,6 +397,25 @@ export function evaluateLoRules(recentDraws: DrawSnapshotForRules[]): RuleSignal
         evidence: `Đề (${latest.drawDate}) về kép bằng "${x}${x}" → Lô rơi kép & bóng dương (${bd}${bd}) / bóng âm (${ba}${ba}): ${candidates.join(', ')}.`,
       });
     }
+  }
+
+  // 11 & 12. Cầu Pascal (GĐB + G1 / G1 + GĐB)
+  for (const [ruleId, order] of [
+    ['lo_pascal_db_g1', 'DB_G1'],
+    ['lo_pascal_g1_db', 'G1_DB'],
+  ] as const) {
+    const pascal = pascalFromDraw(latest, order);
+    if (!pascal) continue;
+    const candidates = getReversePair(pascal.pair);
+    signals.push({
+      ruleId,
+      ruleName: getLoRuleName(ruleId),
+      category: 'LO',
+      triggered: true,
+      frameDays: 2,
+      candidates,
+      evidence: `Pascal ${order === 'DB_G1' ? 'GĐB+G1' : 'G1+GĐB'} (${latest.drawDate}): ${pascal.rows.join(' → ')} → ${candidates.join(' - ')}.`,
+    });
   }
 
   return signals;

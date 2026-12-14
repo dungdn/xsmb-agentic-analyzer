@@ -4,6 +4,29 @@ Các thay đổi đáng chú ý của dự án được ghi tại đây.
 
 Định dạng dựa trên Keep a Changelog; version theo Semantic Versioning khi dự án có release.
 
+## [0.13.0] - 2026-12-14
+
+### Added (Cầu Pascal GĐB + G1 cho Lô / Đề / Đề 3 càng)
+- Hàm lõi `buildPascalTriangle`, `pascalFromDbG1` (`rules/pascal.rule.ts`): nối GĐB + G1, cộng 2 số liền kề (mod 10) tới khi còn 2 chữ số; giữ số 0 đứng đầu, bỏ qua đầu vào sai định dạng.
+- 4 rule mới (tổng **25 quy tắc**): `lo_pascal_db_g1`, `lo_pascal_g1_db` (Lô, khung 2 ngày), `de_pascal_db_g1` (Đề AB–BA, khung 3 ngày), `de_3cang_pascal` (càng = chữ số của hàng 3 số, ghép top Đề).
+- `getRuleDamper`: gom hệ số giảm trọng số (Markov Đề 0.8, Pascal 0.6) vì ứng viên chỉ 1–2 số; áp dụng cả Lô/Đề, đa ngày và Đề 3 càng. Engine `heuristics-zscore-station-v1.5.0`.
+- UI: nhãn Pascal trong `RULE_LABELS`; tests `pascal.rule.spec.ts` (ví dụ `28649+58553 → 73`).
+- **Kết quả backtest (7.634 kỳ, non-overlapping, BH-FDR):** không rule Pascal nào vượt ngẫu nhiên (`de_pascal_db_g1` Z=−2.15, BH=0.198). Ablation ensemble 3.000 kỳ: bật/tắt Pascal không khác biệt có ý nghĩa (Top 2 Đề/1 ngày 2.10% vs 2.00%; Top 3 Lô/2 ngày 78.90% vs 79.30%).
+
+## [0.12.0] - 2026-12-14
+
+### Fixed & Improved (Độ đúng thống kê Lô–Đề & Điện toán — theo `improvement/cp_danh_gia_goi_y_lo_de_va_dien_toan.md`)
+- **Sửa EV Điện toán 1-2-3:** kỳ vọng hoàn trả lý thuyết đúng là `47.64%` (xác suất hạng "chỉ trúng Bộ 1" = `0.098901`, trước đây dùng nhầm `0.08901` → `46.65%`). EV của cả DT123 và Thần Tài 4 nay được tính từ bảng giải `DT123_PRIZE_TABLE` / `TT4_PRIZE_TABLE` và kiểm chứng bằng liệt kê toàn bộ 1.000.000 / 10.000 kết quả trong test. Hệ số các hạng `500×…1×` của DT123 vẫn cần đối chiếu nguồn chính thức.
+- **Backtest Lô–Đề không chồng lấn khung (`runWalkForwardBacktest`, `nonOverlapping=true` mặc định):** trigger của mỗi rule cách nhau ≥ `frameDays + 1` kỳ. Trước đó phương sai bị đánh thấp (sdZ rule Đề tới `1.89`, dương tính giả `10–30%`); nay hiệu chuẩn null cho sdZ ≈ 1.
+- **Hiệu chỉnh đa kiểm định:** thêm `pValueAdjBH`, `pValueAdjBonferroni`, `fdrSignificant` cho từng rule; `statisticallyBetterThanRandom` nay bằng `fdrSignificant` (BH-FDR, Z > 0).
+- **Kiểm định nhị thức chính xác** (`statistical-tests/math/exact-tests.ts`) thay xấp xỉ chuẩn cho ensemble buckets, DT123 (Bộ 1/2/3 — thêm `part2PValue`, `part3PValue`) và TT4. Null-sim 1.000 lần: FPR `4.1%` (Bộ 1), `1.6%` (Bộ 2), `5.2%` (TT4).
+- **Ensemble backtest:** thêm Wilson CI 95% (`hitRateCi95`) và `minDetectableDiff`; `evalDraws` tối đa `7.000` (toàn lịch sử).
+- **ROI Điện toán:** thêm `roiNullBand95`, `roiWithinNullBand`, `roiNote` (dải 95% của vé ngẫu nhiên theo phương sai chính xác của bảng giải).
+- **Forward Journal:** `summary.statistics` gồm CI95, p-value chính xác, ngưỡng cỡ mẫu tối thiểu (`100` kỳ).
+- **UI:** đổi nhãn "Score" → "Điểm xếp hạng (không phải xác suất)", thêm cột p hiệu chỉnh FDR, CI/MDE, banner EV cố định.
+- **Tests:** `heuristics.null-calibration.spec.ts` (hiệu chuẩn null i.i.d.), `exact-tests.spec.ts` (EV brute-force, nhị thức chính xác). Engine: `heuristics-zscore-station-v1.4.0`, `dt123/tt4-ensemble-mmr-v1.2.0`.
+- **Kết quả sau sửa (dữ liệu thật 7.634 kỳ):** không rule nào vượt ngẫu nhiên sau FDR; ensemble 7.000 kỳ: Top 2 Đề/1 ngày `2.04%` vs baseline `2.00%` (p=0.80).
+
 ## [0.11.3] - 2026-12-12
 
 ### Added & Improved (Cửa sổ DateRange cho Điện toán 1-2-3 & Thần Tài 4 + Preset 30 ngày cho Lô–Đề)

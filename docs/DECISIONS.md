@@ -100,6 +100,15 @@ Ghi lại quyết định kiến trúc quan trọng. Mỗi quyết định nên 
   - **Giữ nguyên ranh giới an toàn:** Không xây dựng chức năng quản lý vốn cá cược/gấp thếp (Martingale `1:2:4`, `1:3:10`), không cam kết dự đoán tương lai, luôn gắn nhãn tham khảo nghiên cứu.
 - **Consequences:** Biến các phương pháp soi cầu truyền thống thành một phòng thí nghiệm Backtesting định lượng minh bạch, cho phép người dùng và AI Research Agent kiểm chứng trực tiếp tính hiệu quả của từng quy tắc trên 21 năm dữ liệu thật.
 
+## ADR-013 — Statistical rigor for heuristic & computerized-lottery evaluation
+
+- **Date:** 2026-12-14
+- **Status:** Accepted
+- **Context:** Review (`docs/improvement/cp_danh_gia_goi_y_lo_de_va_dien_toan.md`) phát hiện Z-test bị thổi phồng do khung chồng lấn, thiếu hiệu chỉnh đa kiểm định, xấp xỉ chuẩn kém chính xác và hằng số EV DT123 sai.
+- **Decision:** (1) backtest rule dùng trigger không chồng lấn; (2) mọi kết luận "vượt ngẫu nhiên" phải qua BH-FDR; (3) dùng kiểm định nhị thức chính xác cho tỷ lệ; (4) EV tính từ bảng giải và kiểm chứng bằng liệt kê; (5) pipeline phải qua test hiệu chuẩn null trên dữ liệu i.i.d.; (6) UI luôn nêu điểm xếp hạng không phải xác suất.
+- **Alternatives:** giữ p thô + disclaimer (từ chối: dương tính giả 10–30%).
+- **Consequences:** số liệu lịch sử của các rule thay đổi (bump version); kết luận mặc định là không có bằng chứng vượt ngẫu nhiên. Phạm vi gợi ý số giữ nguyên ADR-012 (nghiên cứu local, không quản lý vốn).
+
 ## ADR template
 
 ### ADR-XXX — Title

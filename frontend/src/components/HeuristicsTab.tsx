@@ -22,6 +22,10 @@ const RULE_LABELS: Record<string, string> = {
   lo_bac_nho_dau_cam: 'Bạc Nhớ đầu câm',
   lo_gdb_kep_ghep: 'Ghép Lô GĐB về Kép',
   lo_gdb_kep_roi_bong: 'Lô rơi Kép & Bóng Âm/Dương',
+  lo_pascal_db_g1: 'Pascal GĐB+G1 (Lô)',
+  lo_pascal_g1_db: 'Pascal G1+GĐB (Lô)',
+  de_pascal_db_g1: 'Pascal GĐB+G1 (Đề)',
+  de_3cang_pascal: 'Càng Pascal (hàng 3 số)',
   lo_markov_dynamic: 'Bạc Nhớ Động Markov',
   de_cham_thu4: 'Chạm Đề Thứ 4',
   de_tong_thu2: 'Tổng Đề Thứ 2',
@@ -206,9 +210,12 @@ export function HeuristicsTab() {
     <div>
       <div className="alert alert-warn" style={{ marginTop: 0, marginBottom: 16 }}>
         <strong>Chế độ nghiên cứu Local (ADR-012):</strong> Các bộ số tham khảo dưới đây được sinh xác
-        định từ 22 quy tắc (Lô, Đề 2 số, Đề 3 càng, GĐB về Kép &amp; Factorized Markov). Luôn đối chiếu với{' '}
+        định từ 25 quy tắc (Lô, Đề 2 số, Đề 3 càng, GĐB về Kép &amp; Factorized Markov). Luôn đối chiếu với{' '}
         <strong>Bảng Backtest Lịch sử</strong> bên dưới để đánh giá khách quan so với xác suất ngẫu
         nhiên lý thuyết.
+        <br />
+        <strong>Lưu ý thống kê:</strong> &quot;Điểm xếp hạng&quot; không phải xác suất. Trên 21 năm dữ liệu chưa có quy tắc
+        nào vượt ngẫu nhiên sau hiệu chỉnh đa kiểm định (FDR); mọi số có xác suất như nhau nếu các kỳ quay độc lập.
       </div>
 
       <div className="card" style={{ marginBottom: 16 }}>
@@ -397,7 +404,7 @@ export function HeuristicsTab() {
                           {bestDe
                             .map(
                               (i: any) =>
-                                `${i.number} (Score ${i.weightedScore?.toFixed(2) ?? '-'} • ${i.confluenceCount} cầu${
+                                `${i.number} (Điểm xếp hạng ${i.weightedScore?.toFixed(2) ?? '-'} • ${i.confluenceCount} cầu${
                                   suggestions.aggregationMode === 'MULTI_DAY_DECAY'
                                     ? ` • ${i.activeDaysCount ?? 1}/${suggestions.windowDrawsCount} kỳ, về ${i.windowHits ?? 0} lần`
                                     : ''
@@ -436,7 +443,7 @@ export function HeuristicsTab() {
                           {bestDe3Cang
                             .map(
                               (i: any) =>
-                                `${i.number} (Score ${i.weightedScore?.toFixed(2) ?? '-'} • ${i.confluenceCount} cầu ghép càng)`,
+                                `${i.number} (Điểm xếp hạng ${i.weightedScore?.toFixed(2) ?? '-'} • ${i.confluenceCount} cầu ghép càng)`,
                             )
                             .join(' • ')}
                         </td>
@@ -471,7 +478,7 @@ export function HeuristicsTab() {
                           {bestLo
                             .map(
                               (i: any) =>
-                                `${i.number} (Score ${i.weightedScore?.toFixed(2) ?? '-'} • ${i.confluenceCount} cầu${
+                                `${i.number} (Điểm xếp hạng ${i.weightedScore?.toFixed(2) ?? '-'} • ${i.confluenceCount} cầu${
                                   suggestions.aggregationMode === 'MULTI_DAY_DECAY'
                                     ? ` • ${i.activeDaysCount ?? 1}/${suggestions.windowDrawsCount} kỳ, về ${i.windowHits ?? 0} lần`
                                     : ''
@@ -948,7 +955,15 @@ export function HeuristicsTab() {
                       {(b.diffVsBaseline * 100).toFixed(2)}%
                     </td>
                     <td className="mono">{b.zStatistic}</td>
-                    <td className="mono">{b.pValue}</td>
+                    <td className="mono">
+                      {b.pValue}
+                      {b.hitRateCi95 && (
+                        <div style={{ fontSize: '0.72rem', color: '#94a3b8' }}>
+                          CI95 [{(b.hitRateCi95.lower * 100).toFixed(2)}%, {(b.hitRateCi95.upper * 100).toFixed(2)}%] • MDE ±
+                          {(b.minDetectableDiff * 100).toFixed(2)}%
+                        </div>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -958,7 +973,7 @@ export function HeuristicsTab() {
       </div>
 
       <div className="card">
-        <h2>4. Walk-Forward Historical Backtest (22 quy tắc đơn lẻ vs Ngẫu nhiên lý thuyết)</h2>
+        <h2>4. Walk-Forward Historical Backtest (25 quy tắc đơn lẻ vs Ngẫu nhiên lý thuyết)</h2>
         <div className="form-row">
           <div className="field">
             <label>Từ ngày</label>
@@ -978,7 +993,7 @@ export function HeuristicsTab() {
             </select>
           </div>
           <button className="btn" onClick={handleRunBacktest} disabled={btLoading}>
-            {btLoading ? 'Đang chạy Backtest...' : 'Chạy Backtest 22 phương pháp'}
+            {btLoading ? 'Đang chạy Backtest...' : 'Chạy Backtest 25 phương pháp'}
           </button>
         </div>
 
@@ -1023,7 +1038,8 @@ export function HeuristicsTab() {
                   <th>Thực tế (%)</th>
                   <th>Lý thuyết (%)</th>
                   <th>Chênh lệch</th>
-                  <th>p-value</th>
+                  <th>p-value (thô)</th>
+                  <th>p hiệu chỉnh FDR</th>
                 </tr>
               </thead>
               <tbody>
@@ -1046,6 +1062,10 @@ export function HeuristicsTab() {
                       {(m.diffVsBaseline * 100).toFixed(2)}%
                     </td>
                     <td className="mono">{m.pValue.toFixed(4)}</td>
+                    <td className="mono" style={{ fontWeight: m.fdrSignificant ? 700 : 400 }}>
+                      {m.pValueAdjBH !== undefined ? m.pValueAdjBH.toFixed(4) : '-'}
+                      {m.fdrSignificant ? ' ✔' : ''}
+                    </td>
                   </tr>
                 ))}
               </tbody>

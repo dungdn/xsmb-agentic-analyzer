@@ -8,7 +8,7 @@ export class HeuristicsController {
   constructor(private readonly heuristicsService: HeuristicsService) {}
 
   @Get('rules')
-  @ApiOperation({ summary: 'Danh sách 22 quy tắc soi cầu xác định (Lô, Đề 2 số, Đề 3 càng, GĐB Kép & Markov)' })
+  @ApiOperation({ summary: 'Danh sách 25 quy tắc soi cầu xác định (Lô, Đề 2 số, Đề 3 càng, GĐB Kép & Markov)' })
   listRules() {
     return this.heuristicsService.listRules();
   }
@@ -39,7 +39,7 @@ export class HeuristicsController {
   @Post('backtest')
   @ApiOperation({
     summary:
-      'Chạy Walk-Forward Backtest đối chiếu tỷ lệ trúng thực tế vs xác suất ngẫu nhiên lý thuyết cho 22 quy tắc đơn lẻ',
+      'Chạy Walk-Forward Backtest đối chiếu tỷ lệ trúng thực tế vs xác suất ngẫu nhiên lý thuyết cho 25 quy tắc đơn lẻ',
   })
   runBacktest(@Body() body: unknown) {
     return this.heuristicsService.runBacktest(body);

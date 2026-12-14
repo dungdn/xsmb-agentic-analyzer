@@ -6,6 +6,7 @@ import {
   HeuristicRuleMeta,
   RuleSignal,
 } from './heuristic.types';
+import { pascalFromDraw } from './pascal.rule';
 
 export const DE_RULES_META: HeuristicRuleMeta[] = [
   {
@@ -55,6 +56,14 @@ export const DE_RULES_META: HeuristicRuleMeta[] = [
     defaultFrameDays: 3,
     description:
       'Khi Đề về kép bằng XX, lấy chính chữ số X và bóng dương (X+5 mod 10) làm dàn chạm 36 số khung 3 ngày.',
+  },
+  {
+    id: 'de_pascal_db_g1',
+    name: 'Cầu Pascal (GĐB + G1) → Đề AB - BA',
+    category: 'DE',
+    defaultFrameDays: 3,
+    description:
+      'Nối GĐB + G1, cộng 2 số liền kề (lấy hàng đơn vị) tới khi còn 2 số AB → Đề AB - BA khung 3 ngày.',
   },
 ];
 
@@ -207,6 +216,21 @@ export function evaluateDeRules(recentDraws: DrawSnapshotForRules[]): RuleSignal
         evidence: `Đề (${latest.drawDate}) về kép "${x}${x}" → nuôi dàn chạm ${x} & bóng dương ${bongDuong} (36 số, khung 3 ngày).`,
       });
     }
+  }
+
+  // 7. Cầu Pascal (GĐB + G1)
+  const pascal = pascalFromDraw(latest, 'DB_G1');
+  if (pascal) {
+    const pair = dedupeSorted([pascal.pair, `${pascal.pair[1]}${pascal.pair[0]}`]);
+    signals.push({
+      ruleId: 'de_pascal_db_g1',
+      ruleName: DE_RULES_META[6].name,
+      category: 'DE',
+      triggered: true,
+      frameDays: 3,
+      candidates: pair,
+      evidence: `Pascal GĐB+G1 (${latest.drawDate}): ${pascal.rows.join(' → ')} → Đề ${pair.join(' - ')}.`,
+    });
   }
 
   return signals;

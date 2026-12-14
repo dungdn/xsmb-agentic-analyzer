@@ -21,11 +21,13 @@ Bộ tài liệu dự án cho hệ thống nghiên cứu dữ liệu kết quả
 | [CHANGELOG.md](CHANGELOG.md) | Lịch sử thay đổi |
 | [GLOSSARY.md](GLOSSARY.md) | Thuật ngữ thống kê và hệ thống |
 | [improvement/DIEN_TOAN_123_THAN_TAI_PLAN.md](improvement/DIEN_TOAN_123_THAN_TAI_PLAN.md) | Kế hoạch mở rộng Xổ số Điện toán 1-2-3 & Thần Tài 4 |
+| [improvement/cp_danh_gia_goi_y_lo_de_va_dien_toan.md](improvement/cp_danh_gia_goi_y_lo_de_va_dien_toan.md) | Kiểm định độ đúng thống kê Lô–Đề & Điện toán (`v0.12.0`) |
+| [improvement/cp_pascal_cau_plan.md](improvement/cp_pascal_cau_plan.md) | Kế hoạch & ablation Cầu Pascal GĐB + G1 (`v0.13.0`) |
 
 ## Trạng thái hiện tại
 
 - Project status: **Phase 4 — Research Dashboard Built (Backend MVP + Frontend Dashboard Ready)**
-- Baseline version: **0.11.3**
+- Baseline version: **0.13.0**
 - Repository: `xsmb-agentic-analyzer`
 - Backend: **Node.js + NestJS + TypeScript**
 - Schema & Tool Validation: **Zod**

@@ -146,6 +146,11 @@ export function ThanTai4Tab() {
 
   return (
     <div>
+      <div className="alert alert-warn" style={{ marginTop: 0, marginBottom: 16 }}>
+        <strong>Kỳ vọng hoàn trả cố định ≈ 50.00%:</strong> bảng giải có hệ số cố định nên mọi cách chọn số đều
+        có cùng kỳ vọng; &quot;điểm&quot; chỉ là xếp hạng mô tả, không phải xác suất. Kết quả backtest nằm trong dải
+        95% của vé ngẫu nhiên nghĩa là không phân biệt được với may rủi.
+      </div>
       <div className="card" style={{ marginBottom: 16 }}>
         <div
           style={{
@@ -465,6 +470,15 @@ export function ThanTai4Tab() {
                     <td className="mono">
                       <strong>{(backtest.empiricalReturnMultiple * 100).toFixed(2)}%</strong> vs{' '}
                       {(backtest.theoreticalReturnMultiple * 100).toFixed(2)}%
+                      {backtest.roiNullBand95 && (
+                        <div style={{ fontSize: '0.78rem', color: '#94a3b8' }}>
+                          Dải 95% của vé ngẫu nhiên: [{(backtest.roiNullBand95.lower * 100).toFixed(1)}%,{' '}
+                          {(backtest.roiNullBand95.upper * 100).toFixed(1)}%] —{' '}
+                          {backtest.roiWithinNullBand
+                            ? 'không phân biệt được với may rủi'
+                            : 'nằm ngoài dải (cần kiểm chứng thêm, có thể do may rủi/đuôi nặng)'}
+                        </div>
+                      )}
                     </td>
                   </tr>
                 </tbody>

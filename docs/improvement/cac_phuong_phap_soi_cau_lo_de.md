@@ -113,6 +113,14 @@ Lô rơi được chia làm 2 loại chính:
 
   * Ta có 2 cặp số: $XY - YX$ và $XZ - ZX$.
 
+### 3.6. Cầu Pascal (Giải Đặc Biệt + Giải Nhất)
+
+* **Cách tính:** Nối 5 số GĐB với 5 số G1 thành dãy 10 chữ số; cộng từng cặp số liền kề (lấy hàng đơn vị) để ra dãy ngắn hơn 1 chữ số; lặp lại tới khi còn 2 chữ số `AB`.
+
+* **Ví dụ:** GĐB `28649`, G1 `58553` → `2864958553 → 040343308 → … → 521 → 73` → đánh cặp **73 - 37**. Hàng 3 chữ số (`521`) có thể dùng làm càng cho Đề 3 càng.
+
+* **Triển khai:** `lo_pascal_db_g1`, `lo_pascal_g1_db`, `de_pascal_db_g1`, `de_3cang_pascal` (xem `cp_pascal_cau_plan.md`).
+
 ## 4. Phương pháp Bạc Nhớ (Thống kê chu kỳ)
 
 Bạc nhớ là phương pháp dựa vào sự lặp lại của các con số trong lịch sử: nếu hôm nay ra số này, ngày mai xác suất cao sẽ ra số kia.
