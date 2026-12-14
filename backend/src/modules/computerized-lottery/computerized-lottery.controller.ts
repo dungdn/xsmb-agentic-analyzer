@@ -29,11 +29,18 @@ export class ComputerizedLotteryController {
 
   @Get('dt123/suggestions')
   @ApiOperation({
-    summary: 'Sinh gợi ý tham khảo Bộ 1, Bộ 2, Bộ 3 & Top 3 bộ vé 1-2-3 tính đến ngày asOfDate',
+    summary:
+      'Sinh gợi ý tham khảo Bộ 1, Bộ 2, Bộ 3 & Top 3 bộ vé 1-2-3 theo cửa sổ [startDate..endDate] (mặc định toàn bộ lịch sử <= endDate)',
   })
-  @ApiQuery({ name: 'asOfDate', required: false, example: '2026-12-09' })
-  getSuggestions(@Query('asOfDate') asOfDate?: string) {
-    return this.service.getDt123Suggestions(asOfDate);
+  @ApiQuery({ name: 'asOfDate', required: false, example: '2026-12-10' })
+  @ApiQuery({ name: 'startDate', required: false, example: '2026-10-12' })
+  @ApiQuery({ name: 'endDate', required: false, example: '2026-12-10' })
+  getSuggestions(
+    @Query('asOfDate') asOfDate?: string,
+    @Query('startDate') startDate?: string,
+    @Query('endDate') endDate?: string,
+  ) {
+    return this.service.getDt123Suggestions({ asOfDate, startDate, endDate });
   }
 
   @Post('dt123/backtest')
@@ -83,11 +90,18 @@ export class ComputerizedLotteryController {
 
   @Get('tt4/suggestions')
   @ApiOperation({
-    summary: 'Sinh gợi ý tham khảo 2 số đầu, 2 số cuối & Top 5 bộ 4 số Thần Tài 4 tính đến ngày asOfDate',
+    summary:
+      'Sinh gợi ý tham khảo 2 số đầu, 2 số cuối & Top 5 bộ 4 số Thần Tài 4 theo cửa sổ [startDate..endDate] (mặc định toàn bộ lịch sử <= endDate)',
   })
   @ApiQuery({ name: 'asOfDate', required: false, example: '2026-12-10' })
-  getTt4Suggestions(@Query('asOfDate') asOfDate?: string) {
-    return this.service.getTt4Suggestions(asOfDate);
+  @ApiQuery({ name: 'startDate', required: false, example: '2026-10-12' })
+  @ApiQuery({ name: 'endDate', required: false, example: '2026-12-10' })
+  getTt4Suggestions(
+    @Query('asOfDate') asOfDate?: string,
+    @Query('startDate') startDate?: string,
+    @Query('endDate') endDate?: string,
+  ) {
+    return this.service.getTt4Suggestions({ asOfDate, startDate, endDate });
   }
 
   @Post('tt4/backtest')

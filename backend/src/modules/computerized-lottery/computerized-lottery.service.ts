@@ -143,22 +143,42 @@ export class ComputerizedLotteryService {
     };
   }
 
-  private async loadOrderedDt123Draws(asOfDate?: string): Promise<Dt123DrawItem[]> {
-    if (asOfDate && !DrawDateSchema.safeParse(asOfDate).success) {
-      throw new BadRequestException('asOfDate phải đúng định dạng YYYY-MM-DD');
+  private async loadOrderedDt123Draws(options?: {
+    startDate?: string;
+    endDate?: string;
+  }): Promise<Dt123DrawItem[]> {
+    const { startDate, endDate } = options ?? {};
+    if (startDate && !DrawDateSchema.safeParse(startDate).success) {
+      throw new BadRequestException('startDate phải đúng định dạng YYYY-MM-DD');
     }
+    if (endDate && !DrawDateSchema.safeParse(endDate).success) {
+      throw new BadRequestException('endDate / asOfDate phải đúng định dạng YYYY-MM-DD');
+    }
+    if (startDate && endDate && startDate > endDate) {
+      throw new BadRequestException('startDate không được lớn hơn endDate');
+    }
+
+    const dateFilter: Prisma.DateTimeFilter = {};
+    if (startDate) dateFilter.gte = toUtcDate(startDate);
+    if (endDate) dateFilter.lte = toUtcDate(endDate);
+
     const rows = await this.prisma.computerizedDraw.findMany({
       where: {
         gameType: GAME_TYPE_DT123,
-        ...(asOfDate ? { drawDate: { lte: toUtcDate(asOfDate) } } : {}),
+        ...(startDate || endDate ? { drawDate: dateFilter } : {}),
       },
       orderBy: { drawDate: 'asc' },
     });
     if (rows.length === 0) {
       throw new BadRequestException(
-        asOfDate
-          ? `Không có dữ liệu Điện toán 1-2-3 tính đến ngày ${asOfDate}.`
+        startDate || endDate
+          ? `Không có dữ liệu Điện toán 1-2-3 trong khoảng ${startDate ?? 'đầu'} → ${endDate ?? 'mới nhất'}.`
           : 'Chưa có dữ liệu Điện toán 1-2-3 trong database. Hãy bấm "Đồng bộ 200 kỳ Điện toán 1-2-3" trước.',
+      );
+    }
+    if (startDate && rows.length < 15) {
+      throw new BadRequestException(
+        `Khoảng ${startDate} → ${endDate ?? 'mới nhất'} chỉ có ${rows.length} kỳ Điện toán 1-2-3 (cần tối thiểu 15 kỳ để ước lượng tần suất & Markov 10 chữ số).`,
       );
     }
     return rows.map((r) => ({
@@ -175,11 +195,20 @@ export class ComputerizedLotteryService {
     return computeDt123Analytics(draws);
   }
 
-  async getDt123Suggestions(asOfDate?: string) {
-    const draws = await this.loadOrderedDt123Draws(asOfDate);
+  async getDt123Suggestions(options?: {
+    asOfDate?: string;
+    startDate?: string;
+    endDate?: string;
+  }) {
+    const resolvedEnd = options?.endDate ?? options?.asOfDate;
+    const resolvedStart = options?.startDate;
+    const draws = await this.loadOrderedDt123Draws({
+      startDate: resolvedStart,
+      endDate: resolvedEnd,
+    });
     const sug = generateDt123Suggestions(draws);
 
-    // Nếu đã có kỳ quay thực tế tiếp theo sau asOfDate, trả kèm để người dùng tự đối chiếu
+    // Nếu đã có kỳ quay thực tế tiếp theo sau endDate, trả kèm để người dùng tự đối chiếu
     const nextReal = await this.prisma.computerizedDraw.findFirst({
       where: {
         gameType: GAME_TYPE_DT123,
@@ -190,6 +219,13 @@ export class ComputerizedLotteryService {
 
     return {
       ...sug,
+      startDate: draws[0].drawDate,
+      endDate: draws[draws.length - 1].drawDate,
+      windowDrawsCount: draws.length,
+      smallSampleWarning:
+        draws.length < 50
+          ? `Cửa sổ ${draws.length} kỳ (< 50 kỳ) có cỡ mẫu nhỏ cho ma trận Markov 10×10 (E_i < 5); nên đối chiếu thêm với mốc 60–90 ngày hoặc Toàn bộ.`
+          : null,
       nextActualDraw: nextReal
         ? {
             drawDate: formatUtcDate(nextReal.drawDate),
@@ -474,22 +510,42 @@ export class ComputerizedLotteryService {
     };
   }
 
-  private async loadOrderedTt4Draws(asOfDate?: string): Promise<Tt4DrawItem[]> {
-    if (asOfDate && !DrawDateSchema.safeParse(asOfDate).success) {
-      throw new BadRequestException('asOfDate phải đúng định dạng YYYY-MM-DD');
+  private async loadOrderedTt4Draws(options?: {
+    startDate?: string;
+    endDate?: string;
+  }): Promise<Tt4DrawItem[]> {
+    const { startDate, endDate } = options ?? {};
+    if (startDate && !DrawDateSchema.safeParse(startDate).success) {
+      throw new BadRequestException('startDate phải đúng định dạng YYYY-MM-DD');
     }
+    if (endDate && !DrawDateSchema.safeParse(endDate).success) {
+      throw new BadRequestException('endDate / asOfDate phải đúng định dạng YYYY-MM-DD');
+    }
+    if (startDate && endDate && startDate > endDate) {
+      throw new BadRequestException('startDate không được lớn hơn endDate');
+    }
+
+    const dateFilter: Prisma.DateTimeFilter = {};
+    if (startDate) dateFilter.gte = toUtcDate(startDate);
+    if (endDate) dateFilter.lte = toUtcDate(endDate);
+
     const rows = await this.prisma.computerizedDraw.findMany({
       where: {
         gameType: GAME_TYPE_TT4,
-        ...(asOfDate ? { drawDate: { lte: toUtcDate(asOfDate) } } : {}),
+        ...(startDate || endDate ? { drawDate: dateFilter } : {}),
       },
       orderBy: { drawDate: 'asc' },
     });
     if (rows.length === 0) {
       throw new BadRequestException(
-        asOfDate
-          ? `Không có dữ liệu Thần Tài 4 tính đến ngày ${asOfDate}.`
+        startDate || endDate
+          ? `Không có dữ liệu Thần Tài 4 trong khoảng ${startDate ?? 'đầu'} → ${endDate ?? 'mới nhất'}.`
           : 'Chưa có dữ liệu Thần Tài 4 trong database. Hãy bấm "Đồng bộ 200 kỳ Thần Tài 4" trước.',
+      );
+    }
+    if (startDate && rows.length < 15) {
+      throw new BadRequestException(
+        `Khoảng ${startDate} → ${endDate ?? 'mới nhất'} chỉ có ${rows.length} kỳ Thần Tài 4 (cần tối thiểu 15 kỳ để ước lượng tần suất & Markov 10 chữ số).`,
       );
     }
     return rows.map((r) => ({
@@ -503,8 +559,17 @@ export class ComputerizedLotteryService {
     return computeTt4Analytics(draws);
   }
 
-  async getTt4Suggestions(asOfDate?: string) {
-    const draws = await this.loadOrderedTt4Draws(asOfDate);
+  async getTt4Suggestions(options?: {
+    asOfDate?: string;
+    startDate?: string;
+    endDate?: string;
+  }) {
+    const resolvedEnd = options?.endDate ?? options?.asOfDate;
+    const resolvedStart = options?.startDate;
+    const draws = await this.loadOrderedTt4Draws({
+      startDate: resolvedStart,
+      endDate: resolvedEnd,
+    });
     const sug = generateTt4Suggestions(draws);
 
     const nextReal = await this.prisma.computerizedDraw.findFirst({
@@ -517,6 +582,13 @@ export class ComputerizedLotteryService {
 
     return {
       ...sug,
+      startDate: draws[0].drawDate,
+      endDate: draws[draws.length - 1].drawDate,
+      windowDrawsCount: draws.length,
+      smallSampleWarning:
+        draws.length < 50
+          ? `Cửa sổ ${draws.length} kỳ (< 50 kỳ) có cỡ mẫu nhỏ cho ma trận Markov 10×10 (E_i < 5); nên đối chiếu thêm với mốc 60–90 ngày hoặc Toàn bộ.`
+          : null,
       nextActualDraw: nextReal
         ? {
             drawDate: formatUtcDate(nextReal.drawDate),

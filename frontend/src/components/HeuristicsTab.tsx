@@ -47,7 +47,7 @@ function shiftIsoDate(isoDate: string, deltaDays: number): string {
   return dt.toISOString().slice(0, 10);
 }
 
-type RangePreset = '1' | '7' | '14' | '21' | 'custom';
+type RangePreset = '1' | '7' | '14' | '21' | '30' | 'custom';
 
 export function HeuristicsTab() {
   const [startDate, setStartDate] = useState('2026-12-09');
@@ -243,6 +243,7 @@ export function HeuristicsTab() {
                   { id: '7', label: '7 ngày' },
                   { id: '14', label: '14 ngày' },
                   { id: '21', label: '21 ngày' },
+                  { id: '30', label: '30 ngày' },
                 ] as Array<{ id: Exclude<RangePreset, 'custom'>; label: string }>
               ).map((opt) => (
                 <button

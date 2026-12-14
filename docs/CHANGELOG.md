@@ -4,6 +4,14 @@ Các thay đổi đáng chú ý của dự án được ghi tại đây.
 
 Định dạng dựa trên Keep a Changelog; version theo Semantic Versioning khi dự án có release.
 
+## [0.11.3] - 2026-12-12
+
+### Added & Improved (Cửa sổ DateRange cho Điện toán 1-2-3 & Thần Tài 4 + Preset 30 ngày cho Lô–Đề)
+- **Điện toán 1-2-3 & Thần Tài 4 (`computerized-lottery.service.ts`, `computerized-lottery.controller.ts`):**
+  - Mở rộng `GET /api/v1/computerized/dt123/suggestions` và `GET /api/v1/computerized/tt4/suggestions` hỗ trợ cửa sổ thống kê `startDate` → `endDate` (tương thích ngược `asOfDate`, kiểm tra tối thiểu 15 kỳ & tự động cảnh báo cỡ mẫu nhỏ khi `< 50` kỳ).
+  - Cập nhật [DienToan123Tab.tsx](file:///Users/daniel/projects/ai-agent/xsmb-agentic-analyzer/frontend/src/components/DienToan123Tab.tsx) và [ThanTai4Tab.tsx](file:///Users/daniel/projects/ai-agent/xsmb-agentic-analyzer/frontend/src/components/ThanTai4Tab.tsx) với 2 date picker `start_date` / `end_date` và 5 mốc chọn nhanh (**Toàn bộ (Mặc định)**, **30 ngày**, **60 ngày**, **90 ngày**, **180 ngày**).
+- **Lô–Đề (`HeuristicsTab.tsx`, `lo-rules.ts`):** Bổ sung nút chọn nhanh **30 ngày** vào DateRange; tạm comment out `lo_roi_tu_lo` để thử nghiệm A/B.
+
 ## [0.11.2] - 2026-12-12
 
 ### Fixed & Improved (Sửa lỗi Đề bệt Self-Momentum & Cân bằng Confluence Bonus — `v1.3.1`)

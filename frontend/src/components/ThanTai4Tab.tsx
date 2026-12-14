@@ -10,6 +10,15 @@ import {
 } from 'recharts';
 import { api } from '../api/client';
 
+function shiftIsoDate(isoDate: string, deltaDays: number): string {
+  const dt = new Date(`${isoDate}T00:00:00.000Z`);
+  if (Number.isNaN(dt.getTime())) return isoDate;
+  dt.setUTCDate(dt.getUTCDate() + deltaDays);
+  return dt.toISOString().slice(0, 10);
+}
+
+type WindowPreset = 'all' | '30' | '60' | '90' | '180' | 'custom';
+
 export function ThanTai4Tab() {
   const [summary, setSummary] = useState<any>(null);
   const [analytics, setAnalytics] = useState<any>(null);
@@ -20,22 +29,49 @@ export function ThanTai4Tab() {
   const [bfFrom, setBfFrom] = useState('2026-05-01');
   const [bfTo, setBfTo] = useState('2026-05-23');
   const [bfLoading, setBfLoading] = useState(false);
-  const [asOfDate, setAsOfDate] = useState('');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
+  const [windowPreset, setWindowPreset] = useState<WindowPreset>('all');
   const [sugLoading, setSugLoading] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
-  async function handleLoadSuggestionsByDate(dateArg?: string) {
+  async function handleLoadSuggestionsByRange(startArg?: string, endArg?: string) {
     setSugLoading(true);
     setErr(null);
     try {
-      const sug = await api.getTt4Suggestions(dateArg || undefined);
+      const sug = await api.getTt4Suggestions({
+        startDate: startArg || undefined,
+        endDate: endArg || undefined,
+      });
       setSuggestions(sug);
-      if (sug.asOfDate) setAsOfDate(sug.asOfDate);
+      if (sug.startDate) setStartDate(sug.startDate);
+      if (sug.endDate) setEndDate(sug.endDate);
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
     } finally {
       setSugLoading(false);
+    }
+  }
+
+  function applyWindowPreset(preset: Exclude<WindowPreset, 'custom'>) {
+    setWindowPreset(preset);
+    if (preset === 'all') {
+      const earliest = summary?.earliestDrawDate || '';
+      setStartDate(earliest);
+      handleLoadSuggestionsByRange(undefined, endDate || undefined);
+    } else {
+      const baseEnd = endDate || summary?.latestDrawDate || '';
+      const nextStart = baseEnd ? shiftIsoDate(baseEnd, -(Number(preset) - 1)) : '';
+      setStartDate(nextStart);
+      handleLoadSuggestionsByRange(nextStart || undefined, baseEnd || undefined);
+    }
+  }
+
+  function handleEndDateChange(nextEnd: string) {
+    setEndDate(nextEnd);
+    if (windowPreset !== 'custom' && windowPreset !== 'all' && nextEnd) {
+      setStartDate(shiftIsoDate(nextEnd, -(Number(windowPreset) - 1)));
     }
   }
 
@@ -48,7 +84,9 @@ export function ThanTai4Tab() {
         const [ana, sug] = await Promise.all([api.getTt4Analytics(), api.getTt4Suggestions()]);
         setAnalytics(ana);
         setSuggestions(sug);
-        if (sug.asOfDate) setAsOfDate(sug.asOfDate);
+        if (sug.startDate) setStartDate(sug.startDate);
+        if (sug.endDate) setEndDate(sug.endDate);
+        setWindowPreset('all');
       }
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
@@ -197,19 +235,80 @@ export function ThanTai4Tab() {
 
       {suggestions && (
         <div className="card" style={{ marginBottom: 16 }}>
-          <h2>1. Gợi ý bộ số tham khảo Thần Tài 4 theo ngày (Positional Markov)</h2>
-          <div className="form-row">
+          <h2>1. Gợi ý bộ số tham khảo Thần Tài 4 theo khoảng ngày (Multi-Signal Ensemble)</h2>
+          <div className="form-row" style={{ marginBottom: 8 }}>
             <div className="field">
-              <label>Tính từ dữ liệu đến ngày (asOfDate)</label>
-              <input type="date" value={asOfDate} onChange={(e) => setAsOfDate(e.target.value)} />
+              <label>Từ ngày (start_date)</label>
+              <input
+                type="date"
+                value={startDate}
+                max={endDate || undefined}
+                onChange={(e) => {
+                  setStartDate(e.target.value);
+                  setWindowPreset('custom');
+                }}
+              />
             </div>
+            <div className="field">
+              <label>Đến ngày (end_date)</label>
+              <input
+                type="date"
+                value={endDate}
+                onChange={(e) => handleEndDateChange(e.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label>Cửa sổ dữ liệu nhanh</label>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                {(
+                  [
+                    { id: 'all', label: 'Toàn bộ (Mặc định)' },
+                    { id: '30', label: '30 ngày' },
+                    { id: '60', label: '60 ngày' },
+                    { id: '90', label: '90 ngày' },
+                    { id: '180', label: '180 ngày' },
+                  ] as Array<{ id: Exclude<WindowPreset, 'custom'>; label: string }>
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    className="btn"
+                    style={{
+                      padding: '6px 10px',
+                      fontSize: '0.82rem',
+                      background:
+                        windowPreset === opt.id ? 'rgba(245, 158, 11, 0.25)' : 'rgba(30, 41, 59, 0.7)',
+                      border:
+                        windowPreset === opt.id
+                          ? '1px solid #f59e0b'
+                          : '1px solid rgba(148, 163, 184, 0.35)',
+                      color: windowPreset === opt.id ? '#fcd34d' : '#cbd5e1',
+                    }}
+                    onClick={() => applyWindowPreset(opt.id)}
+                    disabled={sugLoading}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+          <div className="form-row">
             <button
               className="btn"
-              onClick={() => handleLoadSuggestionsByDate(asOfDate)}
+              onClick={() =>
+                handleLoadSuggestionsByRange(
+                  windowPreset === 'all' ? undefined : startDate,
+                  endDate,
+                )
+              }
               disabled={sugLoading}
             >
-              {sugLoading ? 'Đang tính...' : 'Xem gợi ý theo ngày'}
+              {sugLoading ? 'Đang tính...' : 'Xem gợi ý theo khoảng ngày'}
             </button>
+            <span className="badge badge-warn" style={{ padding: '7px 12px' }}>
+              Cửa sổ: {suggestions.startDate} → {suggestions.endDate} ({suggestions.windowDrawsCount} kỳ)
+            </span>
             {suggestions.nextActualDraw && (
               <span className="badge badge-ok" style={{ padding: '7px 12px' }}>
                 Kết quả kỳ kế tiếp ({suggestions.nextActualDraw.drawDate}):{' '}
@@ -217,6 +316,11 @@ export function ThanTai4Tab() {
               </span>
             )}
           </div>
+          {suggestions.smallSampleWarning && (
+            <div className="alert alert-warn" style={{ marginTop: 8, marginBottom: 12 }}>
+              {suggestions.smallSampleWarning}
+            </div>
+          )}
           <div
             className="card"
             style={{
